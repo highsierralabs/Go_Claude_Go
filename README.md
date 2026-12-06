@@ -1,0 +1,108 @@
+# Go, Claude, go
+
+A Claude Code skill that starts a new software build from a short brief and carries it to
+a finished, verified result without supervision.
+
+    /go-claude-go a quilt pattern designer that runs in the browser, with a printable cutting list
+
+What happens next:
+
+1. **A few opening questions**, asked once, each with proposals: the forks that would
+   change the design, and whether the build stays local or gets a private GitHub
+   repository as an off-machine copy.
+2. **A new repository** under the [git governance baseline](https://github.com/highsierralabs/Git_Governance):
+   repo-local identity, validating hooks, a profile, and commit subjects that say what
+   they belong to (`T05: ` for a plan's work, `RUN: ` for the design and the run's record).
+3. **A written design**: `architecture.md` (what is built and why), `AGENTS.md` (how to
+   work on it) and `plans/` (the work split into largely independent tasks, each owning its
+   own paths).
+4. **Your approval of that design.** One screen to read, one answer. The design names the
+   parts that are agreed: the short list of things that will not change without you.
+5. **The build**, run by an orchestrating agent with subagents working in parallel on
+   separate plans, independent review and stranger's-eyes testing, and a commit for every
+   finished unit.
+6. **A closeout report**: what was built, what was verified and what was not, every
+   decision made on your behalf, and anything waiting on you.
+
+After the approval it comes back for one reason: something on the agreed list would have
+to change. A failing test, a library that misbehaves or a choice between two reasonable
+approaches is its to settle and record. A dropped requirement, a different framework or a
+reshaped system design is yours.
+
+## What is here
+
+| Path | What it is |
+|---|---|
+| `.claude/skills/go-claude-go/SKILL.md` | The skill: the run, step by step, and where the line sits between its decisions and yours |
+| `.claude/skills/go-claude-go/references/design.md` | How to write `architecture.md`, its "What is agreed" section and `AGENTS.md`; the governance profile values |
+| `.claude/skills/go-claude-go/references/plans.md` | How to split the work, and the plan-file rules that go into each build's `AGENTS.md` |
+| `.claude/skills/go-claude-go/references/briefs.md` | What every subagent brief must carry |
+| `.claude/skills/go-claude-go/assets/` | The plan skeleton and the run-log skeleton copied into each build |
+| `.claude/skills/go-claude-go/scripts/plans-check.mjs` | Copied into each build: plans parse, dependencies resolve, and every path has exactly one owner (a plan, or RUN for the run's own files) |
+| `tests/` | Tests for the script and for the skill's own consistency |
+| `docs/GOVERNANCE.md` | This repository's git governance profile |
+
+## Installing it
+
+Claude Code finds a skill in `~/.claude/skills/<name>/`. Link this repository's copy there
+so that the installed skill and the versioned one are the same files:
+
+    # Windows (a directory junction; no administrator rights needed)
+    cmd /c mklink /J "%USERPROFILE%\.claude\skills\go-claude-go" "<this repo>\.claude\skills\go-claude-go"
+
+    # macOS, Linux
+    ln -s "<this repo>/.claude/skills/go-claude-go" ~/.claude/skills/go-claude-go
+
+The skill needs the governance kit: a local clone of
+https://github.com/highsierralabs/Git_Governance, or network access to clone one.
+
+### Local notes
+
+The skill is generic. What is true of one machine and one operator goes in
+`~/.claude/go-claude-go.local.md`, which the skill reads first and which wins over it:
+
+- where new builds go (the workspace folder);
+- where the governance kit is, and which repository to copy the git identity from;
+- which models may do which work (for example a model that orchestrates but is never
+  given a subagent's task), and any model with a limit of its own;
+- who does independent review, on which model, and the exact command;
+- where usage figures can be read, and any standing usage ceiling;
+- what the machine has (GPU, MCP servers) and what is off limits;
+- how the operator is told that a question is waiting.
+
+## What a build looks like afterwards
+
+    <Name>/
+      architecture.md        the design, with "What is agreed"
+      AGENTS.md  CLAUDE.md   how to work on it; CLAUDE.md is one line, @AGENTS.md
+      plans/                 README.md (the index, and the list of the run's own files)
+                             and one T##-slug.md per task
+      docs/GOVERNANCE.md     the git profile
+      docs/RUN_LOG.md        brief, questions and answers, approvals, design changes,
+                             decisions made for you, incidents, closeout
+      scripts/plans-check.mjs
+      .githooks/             commit-msg and pre-push, validating only
+      ...                    the build itself
+
+Tags: `<slug>-design-1` on the approved design (and `-design-2`, ... on each approved
+change to it), `<slug>-v1.0.0` on the release. `git diff <slug>-design-1 -- architecture.md`
+shows everything about the design that moved.
+
+## Checks
+
+    node --test                  # the script's behaviour and the skill's consistency
+
+The skill's instructions are the product, so the tests cover only what a machine can
+check: the plan checker, and that the skill's files point at each other correctly. Whether
+the instructions produce a good build is judged by running one.
+
+## Where it comes from
+
+The design-first practice (an architecture file, an agents file with a section on plan
+files, the work split into largely independent tasks with a plan each) is the operator's
+own, used to start Midnight Vector, Synthwave City and the End of week challenge builds.
+The plan format follows OpenAI's
+[ExecPlans](https://developers.openai.com/cookbook/articles/codex_exec_plans) with
+ownership fields in the manner of GitHub's
+[spec-kit](https://github.com/github/spec-kit/blob/main/spec-driven.md). The git rules are
+the [git governance baseline](https://github.com/highsierralabs/Git_Governance).
