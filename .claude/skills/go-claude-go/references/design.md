@@ -1,0 +1,211 @@
+# Writing the design
+
+Read this before writing `architecture.md` and `AGENTS.md` (SKILL.md section 4). The plan
+format is in `plans.md`.
+
+Contents: [architecture.md](#architecturemd) | [What is agreed](#what-is-agreed) |
+[AGENTS.md](#agentsmd) | [Evidence tags](#evidence-tags) | [Profile rows](#profile-rows)
+
+The two files answer different questions and neither repeats the other. `architecture.md`
+is what is being built and why it is shaped that way. `AGENTS.md` is how to work on it.
+A reader who wants to change the design opens the first; an agent about to write code
+opens the second.
+
+## architecture.md
+
+Keep it in proportion: a few pages for a small tool, more for a build with many modules.
+Sections are numbered so that plans and briefs can cite them as `§n`. Leave a section
+out only when the build has nothing to say under it.
+
+Top of file, before section 1: one paragraph saying what the thing is, a **status line**
+(`Status: design 1, put to the operator for approval, not yet approved` until the
+approval, then `Status: approved by the operator, <date>, tag <slug>-design-1`), and the
+evidence tags in use.
+
+1. **Overview.**
+   - *What the user gets*: a list a non-programmer could read. This is the promise.
+   - *Requirements*: a table of `R1`, `R2`, ... Each is checkable: say how it will be
+     verified in section "Verification". A requirement nobody can test is a wish; either
+     make it testable or move it to the overview as intent. Every requirement is agreed
+     (see below), so keep them to what the operator would care about, usually five to
+     ten, and put the finer numbers under "Quality and budgets", where they are starting
+     values.
+   - *Non-goals*: what was considered and left out. This protects the build from growing
+     and tells the operator what they are not getting.
+2. **Tech stack.** The language, then a table: piece, choice, version, why. Pin exact
+   versions, taken from what was installed, not from memory. Name the alternatives you
+   rejected for the big choices in the decision log.
+   Where a choice rests on something you tried, give the command and what it printed.
+3. **System design.** The modules and what each is responsible for, the dependency rules
+   between them (which may import which), the flow of data or control through one cycle
+   of the thing, and the one or two ideas the whole build hangs on (a data model, a world
+   model, a protocol). If a lint rule or a test will enforce a rule, say which.
+4. **Contracts.** The shared types, interfaces, file formats and constants that tasks
+   build against. Name the files; describe their shape. They are frozen once the
+   foundation task is done, and from then on change only by a contract change request
+   (`plans.md`). Do not paste contract source into prose where it will drift.
+5. **Quality and budgets.** Performance, size, accessibility, robustness: the numbers,
+   marked as starting values unless a requirement fixes them.
+6. **Verification.** For each requirement, the check that proves it: a command, a test, a
+   screenshot looked at, a measurement. Then **what cannot be verified here** and why. Then
+   the gate: the one command that says the committed tree is good.
+7. **What is agreed.** See below.
+8. **Task decomposition.** A table: task id, plan, owned paths, needs. Then the order,
+   as a line such as `T00 -> T01, T02 -> T03 .. T07 (in parallel) -> T08 -> T09`. Say which
+   tasks can run at the same time and why that is safe (disjoint folders, frozen
+   contracts). The last tasks are usually integration, a balance or polish pass that owns
+   no paths but may retune numbers anywhere, and release.
+9. **Decision log.** A table: id (`D-01`), decision, why. Include the alternatives that
+   lost. Later entries are dated.
+10. **Open risks.** A table: risk, mitigation. The riskiest item here should already have
+    a prototype behind it, or be the first milestone of the plan that carries it.
+
+## What is agreed
+
+This section is the contract with the operator. It lists the parts of the design that
+change only with their approval; everything else in the file is a starting value that the
+build may change with a decision-log entry. The operator approves this list explicitly,
+and may add to it or take from it.
+
+Write it as a table, each row citing the section it fixes. Until the approval its opening
+paragraph reads "Proposed to the operator; not yet approved." in place of the first
+sentence below.
+
+```markdown
+## 7. What is agreed
+
+Approved by the operator on <date> (tag `<slug>-design-1`). The rows below change only
+with the operator's approval. Everything else in this file is a starting value: the build
+may change it and records why in the decision log (§9).
+
+| Id | Agreed | Where |
+|---|---|---|
+| A1 | The user gets what the headings of §1 "What the user gets" name; the detail under each is a starting value | §1 |
+| A2 | Requirements R1 to R7 | §1 |
+| A3 | The non-goals stay non-goals: no multiplayer, no accounts, no server | §1 |
+| A4 | TypeScript, in the browser, as a static site with no server | §2 |
+| A5 | three.js on WebGL2 as the renderer | §2 |
+| A6 | The module map and its dependency rules | §3 |
+| A7 | One wrapped world tile; nothing streams | §3 |
+| A8 | Delivery: local commits only, nothing pushed | answers |
+```
+
+Guidance for choosing the rows:
+
+- **Include** what the operator asked for or chose in their answers, what a user of the
+  finished thing would notice, and the few structural choices everything else rests on.
+- **Leave out** what only a builder would notice: minor libraries, internal file layout,
+  algorithms inside a module, numbers, the task split. Listing these turns every routine
+  course change into a question, which is the opposite of what the operator wants.
+- Be specific. "The architecture" as a row is useless: nobody can tell whether a given
+  change touches it. "State lives in one store that only reducers write" can be checked.
+- Watch the width of each row. A row that fixes a whole section fixes every sentence in
+  it, and the operator may approve from a phone without opening the file. Fix the promise
+  (the headline of what the user gets, each requirement) and leave the description of it
+  free to move.
+- Name the non-goals in the row. They are what stops the build growing.
+- Six to ten rows is typical. Fewer than four usually means the list is too vague;
+  more than a dozen usually means it is fixing detail.
+
+## AGENTS.md
+
+How to work on this build. It is loaded into every agent that works in the folder (through
+the one-line `CLAUDE.md` containing `@AGENTS.md`), so every line costs context on every
+task: put in what an agent would otherwise get wrong, and leave out what it would do
+anyway. Sections:
+
+1. **Opening.** One paragraph on what the build is, a pointer to `architecture.md` ("design
+   lives there and is not repeated here"), which sections of it to read before a first
+   change, and the evidence tags.
+2. **Start here.**
+   - *Commands*: install, run, build, each check, the gate, the per-task check, one example
+     of running a single test. **Run each one before writing it down.** In the design
+     phase most of them do not exist yet: list those separately as "T00 creates these",
+     tagged `[I]`. When T00 is done the orchestrator runs each and corrects the list.
+   - *Who edits this file*: the orchestrator. An agent that learns something the next
+     agent needs writes it under Surprises in its plan; the orchestrator carries it here.
+   - *Source of truth, highest first*: the operator's instruction in the session;
+     `architecture.md` for design and the contract files for interfaces (if the two
+     disagree, stop and report it); installed source for what a library really does; this
+     file; the plan.
+   - *Never*: the short list of things that break the build's rules, such as editing a
+     path your task does not own, writing code for a task with no plan, changing
+     dependencies outside the foundation task, pushing, or rewriting history.
+   - *This machine*: shell quirks, path quirks, anything observed that bites.
+3. **How this run is governed.** A short section that survives after the skill's own text
+   has left the context: this build is run autonomously by an orchestrator; the rows under
+   "What is agreed" in `architecture.md` change only with the operator's approval; an agent
+   that finds one of them has to change records the evidence in its plan, sets the plan
+   `blocked` and reports to the orchestrator, and does not decide it; everything else is
+   decided and logged. The run's record is `docs/RUN_LOG.md`, written only by the
+   orchestrator.
+4. **One section per piece of the stack**: the facts that matter at the pinned versions,
+   each tagged. Favour what was observed here over what is generally said. A **"Stale
+   advice"** table (advice, reality at the pinned versions) is worth having for anything
+   whose API changed recently, because old snippets are what a model reaches for first.
+5. **Plan files.** Adapted from `plans.md`.
+6. **Definition of done.** What must be true before a task is reported done, each item
+   from a run the agent made itself: the plan's acceptance list passes with the evidence in
+   the plan; the per-task check exits 0; for anything a person sees or hears, the agent
+   looked or listened and wrote down what it found; the report lists what ran, the result,
+   and what was not verified. Close with: never claim a check you did not run, and a check
+   proves only what it tested.
+7. **Git.** The branch, the commit subject form, who commits, that nothing is pushed unless
+   the delivery answer allows it, that there is no AI attribution, the hooks and how to
+   switch them on in a fresh clone, what is not tracked. Point to `docs/GOVERNANCE.md` for
+   the rest.
+8. **Sources.** Links, with the date each was read. Say which were read for this build and
+   which are carried over.
+
+The orchestrator adds to the stack sections as the build learns things. A gotcha found in
+one task and written here saves the next task from finding it again; that is most of this
+file's value by the end of a build.
+
+For a small build (three or four tasks, one piece of stack) this file is a page or two:
+keep sections 2, 3, 6 and 7, fold the stack notes into one section, and use the short form
+of the plan rules (`plans.md`, "Small builds").
+
+## Evidence tags
+
+Both files mark claims by how they are known, so a reader can tell a measurement from a
+belief:
+
+| Tag | Meaning |
+|---|---|
+| `[O]` | Observed in this build, on this machine. Add the task where it helps: `[O: T04]` |
+| `[N]` | Observed in a neighbouring build on this machine at the same versions; carried over and not yet re-run here. Name the build once at the top |
+| `[W]` | From a web source listed under Sources |
+| `[I]` | Inferred, not tested |
+| `[M]` | From memory |
+
+When a carried-over or inferred item is confirmed, change its tag to `[O]`. When one turns
+out wrong, fix the line; do not leave the wrong claim with a correction beside it.
+
+## Profile rows
+
+The values for `docs/GOVERNANCE.md` after `adopt.sh` has written it. Fill in the build's
+own names. `adopt.sh` fills in three rows itself; the "A push publishes" row below replaces
+the plain "Yes" it writes.
+
+| Setting | Value |
+|---|---|
+| Branch cycle | Direct commits on `main` |
+| Who commits, and when | During the first build, up to tag `<slug>-v1.0.0`: the orchestrating agent commits each finished unit on its own, at the operator's standing request (the go-claude-go run). During a parallel wave only the orchestrator commits. After the release: only when the operator asks |
+| Commit unit | One finished plan milestone or task |
+| Id scheme | The subject opens with what the commit belongs to: `T05: ` or `T05 M2: ` for a plan's work, `RUN: ` for the run's own files (the design, the run log, the governance files; listed in `plans/README.md`). Enforced by `commit-msg` |
+| Attribution | Off |
+| Tag scheme | `<slug>-design-<n>` for the approved design and each approved revision of it; `<slug>-vX.Y.Z` for releases. Annotated, never moved |
+| Line endings | LF-normalized (`* text=auto eol=lf`) |
+| Gate command | The build's gate, for example `npm run check`, with `node scripts/plans-check.mjs --unowned`. Before the foundation task has built the gate: `node scripts/plans-check.mjs --unowned` alone |
+| Who pushes, and when | Local only: nobody, until the operator asks. Private remote: the orchestrator, at milestones and at the release, as the operator approved in the opening answers |
+| A push publishes | Treated as yes, so the tree stays fit to publish. Nothing is public |
+| Gate-then-amend | Off |
+| Parallel work | Shared tree. Each plan's `owns` list is its set of paths; the orchestrator holds RUN's |
+
+Under "Additions" in the profile: every change goes through the plan that owns its path;
+the design in `architecture.md` changes only as its "What is agreed" section says.
+
+If the build has a private remote, GitHub creates it empty and private
+(`gh repo create <owner>/<Name> --private --source . --remote origin`), and the first push
+is the design commit, after the operator has approved the design. Check before each push
+that the gate is green over the committed tree (baseline rule 11).

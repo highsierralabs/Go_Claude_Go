@@ -1,0 +1,82 @@
+// The skill's files hang together: frontmatter, the files it points to, plain ASCII, and
+// nothing that names a machine or a home folder.   node --test
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const skill = join(here, '..', '.claude', 'skills', 'go-claude-go');
+const read = (p) => readFileSync(join(skill, p), 'utf8');
+
+function walk(dir, base = '') {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    const rel = base ? `${base}/${name}` : name;
+    if (statSync(full).isDirectory()) out.push(...walk(full, rel));
+    else out.push(rel);
+  }
+  return out;
+}
+
+const files = walk(skill);
+
+test('SKILL.md has the frontmatter Claude Code needs, and stays user-invoked', () => {
+  const text = read('SKILL.md');
+  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  assert.ok(m, 'frontmatter block');
+  assert.match(m[1], /^name: go-claude-go$/m);
+  assert.match(m[1], /^description: /m);
+  assert.match(m[1], /^user-invocable: true$/m);
+  assert.match(m[1], /^disable-model-invocation: true$/m);
+  assert.match(text, /\$ARGUMENTS/, 'the brief is passed in');
+  assert.ok(text.split('\n').length < 500, 'SKILL.md stays under 500 lines');
+});
+
+test('every bundled file SKILL.md and the references point to exists', () => {
+  const pointers = new Set();
+  for (const file of files.filter((f) => f.endsWith('.md'))) {
+    for (const m of read(file).matchAll(/`((?:references|assets|scripts)\/[A-Za-z0-9._-]+)`/g)) pointers.add(m[1]);
+  }
+  assert.ok(pointers.size >= 5, `found ${pointers.size} pointers`);
+  for (const p of pointers) assert.ok(existsSync(join(skill, p)), `${p} is referenced but missing`);
+});
+
+test('every bundled file is pointed to from somewhere', () => {
+  const all = files.filter((f) => f.endsWith('.md')).map(read).join('\n');
+  for (const file of files) {
+    if (file === 'SKILL.md') continue;
+    assert.ok(all.includes(file), `${file} is bundled but nothing mentions it`);
+  }
+});
+
+test('SKILL.md section references resolve', () => {
+  const text = read('SKILL.md');
+  const have = new Set([...text.matchAll(/^## (\d+)\. /gm)].map((m) => m[1]));
+  for (const m of text.matchAll(/\bsection (\d+)\b/g)) assert.ok(have.has(m[1]), `"section ${m[1]}" has no heading`);
+  for (const file of files.filter((f) => f.startsWith('references/'))) {
+    for (const m of read(file).matchAll(/SKILL\.md section (\d+)/g)) assert.ok(have.has(m[1]), `${file}: SKILL.md section ${m[1]}`);
+  }
+});
+
+test('plain ASCII plus the section sign, LF line endings', () => {
+  // The section sign is how the builds cite architecture.md, so the references use it.
+  for (const file of files) {
+    const text = read(file);
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      const ok = c === 10 || (c >= 32 && c < 127) || c === 0xa7;
+      assert.ok(ok, `${file}: character U+${c.toString(16).padStart(4, '0')} at offset ${i}`);
+    }
+  }
+});
+
+test('nothing names a home folder, a drive or a private address', () => {
+  const patterns = [/[A-Za-z]:\\/, /\/Users\/[A-Za-z]/, /\/home\/[a-z]/, /\b100\.\d+\.\d+\.\d+\b/, /\.ts\.net\b/];
+  for (const file of files) {
+    const text = read(file);
+    for (const re of patterns) assert.doesNotMatch(text, re, `${file} matches ${re}`);
+  }
+});

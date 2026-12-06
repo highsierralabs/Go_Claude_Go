@@ -1,0 +1,341 @@
+// Tests for the skill's plans-check script.   node --test tests/
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const script = join(here, '..', '.claude', 'skills', 'go-claude-go', 'scripts', 'plans-check.mjs');
+const { expandBraces, findPlan, globToRegExp, globsOverlap, ownsMatcher, parseFrontmatter, readPlans } = await import(
+  'file://' + script.replaceAll('\\', '/')
+);
+
+function plan(id, fields = {}) {
+  const f = { title: 'A task', status: 'ready', depends_on: '[]', owns: '[]', reads: '[architecture.md]', updated: '2026-01-02', ...fields };
+  const lines = ['---', `id: ${id}`];
+  for (const [k, v] of Object.entries(f)) if (v !== null) lines.push(`${k}: ${v}`);
+  lines.push('---', '', `# ${id}`, '');
+  return lines.join('\n');
+}
+
+function build(files) {
+  const root = mkdtempSync(join(tmpdir(), 'plans-check-'));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+function run(root, ...args) {
+  const res = spawnSync(process.execPath, [script, '--root', root, ...args], { encoding: 'utf8' });
+  return { code: res.status, out: res.stdout + res.stderr };
+}
+
+function withBuild(files, fn) {
+  const root = build(files);
+  try {
+    return fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('a clean set passes and lists each plan with its status', () => {
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[package.json, src/contracts/**, scripts/**]', status: 'done' }),
+      'plans/T01-engine.md': plan('T01-engine', { owns: '[src/engine/**, tests/engine/**]', depends_on: '[T00]' }),
+      'plans/T02-ui.md': plan('T02-ui', { owns: '[src/ui/**]', depends_on: '[T00-foundation, T01]' }),
+      'plans/README.md': '# Plans\n',
+      'plans/RECONCILIATION.md': 'not a plan, no frontmatter\n',
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /3 plans/);
+      assert.match(r.out, /done\s+T00-foundation/);
+      assert.match(r.out, /\nOK\n/);
+    },
+  );
+});
+
+test('two plans owning the same path fail, and the message names both', () => {
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[src/**]' }),
+      'plans/T01-engine.md': plan('T01-engine', { owns: '[src/engine/**]' }),
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /overlap: T00-foundation owns "src\/\*\*" and T01-engine owns "src\/engine\/\*\*"/);
+      assert.match(r.out, /FAIL: 1 problem/);
+    },
+  );
+});
+
+test('an overlap that sample paths would miss is still found', () => {
+  // src/core/x.test.ts matches both, though neither glob is a prefix of the other.
+  assert.equal(globsOverlap('src/**/*.test.ts', 'src/core/**'), true);
+  assert.equal(globsOverlap('src/*/index.ts', 'src/ui/*.ts'), true);
+  assert.equal(globsOverlap('docs/*.md', 'docs/guide/**'), false);
+  assert.equal(globsOverlap('src/a/**', 'src/ab/**'), false);
+  assert.equal(globsOverlap('README.md', 'readme.md'), true, 'case is ignored');
+  assert.equal(globsOverlap('src/?.ts', 'src/ab.ts'), false);
+  assert.equal(globsOverlap('src/?.ts', 'src/*.ts'), true);
+  assert.equal(globsOverlap('a/*', 'a/b/c'), false, 'a single star stays in one folder');
+  assert.equal(globsOverlap('a/**', 'a/b/c'), true);
+});
+
+test('braces expand before matching', () => {
+  assert.deepEqual(expandBraces('tests/{core,engine}/**'), ['tests/core/**', 'tests/engine/**']);
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[tests/unit/{contracts,core}/**]' }),
+      'plans/T01-engine.md': plan('T01-engine', { owns: '[tests/unit/core/**]' }),
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /overlap: .*"tests\/unit\/core\/\*\*".*"tests\/unit\/core\/\*\*"/);
+    },
+  );
+});
+
+test('glob matching: ** crosses folders and **/ may match none', () => {
+  assert.equal(globToRegExp('src/**').test('src/a/b/c.ts'), true);
+  assert.equal(globToRegExp('src/**').test('src'), false);
+  assert.equal(globToRegExp('src/**/x.ts').test('src/x.ts'), true);
+  assert.equal(globToRegExp('src/**/x.ts').test('src/a/b/x.ts'), true);
+  assert.equal(globToRegExp('src/*.ts').test('src/a/b.ts'), false);
+  assert.equal(globToRegExp('vite.config.ts').test('vite.config.ts'), true);
+  assert.equal(globToRegExp('vite.config.ts').test('vitexconfig.ts'), false, 'a dot is a dot');
+});
+
+test('frontmatter problems are reported one by one', () => {
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { status: 'finished', updated: 'yesterday' }),
+      'plans/T01-engine.md': plan('T01-wrong-id', { owns: null }),
+      'plans/T02-none.md': '# no frontmatter here\n',
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /T00-foundation\.md: unknown status "finished"/);
+      assert.match(r.out, /T00-foundation\.md: updated "yesterday" is not YYYY-MM-DD/);
+      assert.match(r.out, /T01-engine\.md: missing "owns"/);
+      assert.match(r.out, /T01-engine\.md: id "T01-wrong-id" does not match the file name/);
+      assert.match(r.out, /T02-none\.md: no frontmatter/);
+    },
+  );
+});
+
+test('dependencies must resolve, and a cycle is named', () => {
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { depends_on: '[T02]' }),
+      'plans/T01-engine.md': plan('T01-engine', { depends_on: '[T00, T09]' }),
+      'plans/T02-ui.md': plan('T02-ui', { depends_on: '[T01]' }),
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /T01-engine\.md: depends on "T09", which is not a plan/);
+      assert.match(r.out, /dependency cycle: T00-foundation -> T02-ui -> T01-engine -> T00-foundation/);
+    },
+  );
+});
+
+test('two plans may not share a number', () => {
+  withBuild(
+    {
+      'plans/T01-engine.md': plan('T01-engine', { owns: '[src/engine/**]' }),
+      'plans/T01-ui.md': plan('T01-ui', { owns: '[src/ui/**]' }),
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /T01-ui\.md: T01 is also the number of plans\/T01-engine\.md/);
+    },
+  );
+});
+
+test('owning a folder by its bare name is caught', () => {
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[scripts]' }),
+      'scripts/tool.mjs': '// tool\n',
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /owns "scripts", which is a folder; write "scripts\/\*\*"/);
+    },
+  );
+});
+
+test('a trailing slash means the whole folder, and updated may carry a time', () => {
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[scripts/]', updated: '2026-12-02T23:00Z' }),
+      'plans/T01-engine.md': plan('T01-engine', { owns: '[scripts/tool.mjs]' }),
+      'scripts/tool.mjs': '// tool\n',
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /overlap: T00-foundation owns "scripts\/\*\*" and T01-engine owns "scripts\/tool\.mjs"/);
+      assert.match(r.out, /FAIL: 1 problem/);
+      assert.deepEqual(run(root, '--owner', 'scripts/lib/x.mjs'), { code: 0, out: 'T00-foundation\n' });
+    },
+  );
+});
+
+test('lists may be written one item per line, and a status may carry a comment', () => {
+  const text = [
+    '---',
+    'id: T03-sky',
+    'title: "Sky: gradient and sun"',
+    'status: ready        # draft | ready | in-progress | blocked | done | abandoned',
+    'depends_on: [T00, T01]',
+    'owns:',
+    '  - src/layers/sky/**',
+    '  - "tests/unit/sky/**"   # quoted is fine',
+    'reads: [architecture.md]',
+    'updated: 2026-11-14',
+    '---',
+  ].join('\n');
+  const data = parseFrontmatter(text);
+  assert.equal(data.status, 'ready');
+  assert.equal(data.title, 'Sky: gradient and sun');
+  assert.deepEqual(data.owns, ['src/layers/sky/**', 'tests/unit/sky/**']);
+  assert.deepEqual(data.depends_on, ['T00', 'T01']);
+});
+
+test('an inline list may wrap over several lines', () => {
+  const text = [
+    '---',
+    'owns: [architecture.md, AGENTS.md, docs/RUN_LOG.md,',
+    '       .gitattributes, .gitignore,',
+    '       .githooks/**]',
+    'title: after the list',
+    '---',
+  ].join('\n');
+  const data = parseFrontmatter(text);
+  assert.deepEqual(data.owns, ['architecture.md', 'AGENTS.md', 'docs/RUN_LOG.md', '.gitattributes', '.gitignore', '.githooks/**']);
+  assert.equal(data.title, 'after the list');
+  // A list that never closes stops at the next key and does not swallow it.
+  const open = parseFrontmatter(['---', 'owns: [a.md,', '  b.md', 'title: kept', '---'].join('\n'));
+  assert.deepEqual(open.owns, ['a.md', 'b.md']);
+  assert.equal(open.title, 'kept');
+});
+
+test('--owner names the one plan that owns a path; a plan owns its own file', () => {
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[package.json, plans/README.md]' }),
+      'plans/T01-engine.md': plan('T01-engine', { owns: '[src/engine/**]' }),
+    },
+    (root) => {
+      assert.deepEqual(run(root, '--owner', 'src/engine/loop.ts'), { code: 0, out: 'T01-engine\n' });
+      assert.deepEqual(run(root, '--owner', 'src\\engine\\loop.ts'), { code: 0, out: 'T01-engine\n' });
+      assert.deepEqual(run(root, '--owner', 'plans/T01-engine.md'), { code: 0, out: 'T01-engine\n' });
+      assert.deepEqual(run(root, '--owner', 'src/ui/app.ts'), { code: 1, out: 'none\n' });
+      const plans = readPlans(root);
+      assert.equal(findPlan(plans, 'T01').id, 'T01-engine');
+      assert.equal(ownsMatcher(findPlan(plans, 'T00'))('package.json'), true);
+    },
+  );
+});
+
+test('--unowned lists files no plan owns and leaves ignored files alone', () => {
+  withBuild(
+    {
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[package.json, .gitignore]' }),
+      'package.json': '{}\n',
+      '.gitignore': 'node_modules/\n',
+      'node_modules/x/index.js': '\n',
+      'src/stray.ts': '\n',
+    },
+    (root) => {
+      const init = spawnSync('git', ['init', '-q', '-b', 'main', root], { encoding: 'utf8' });
+      assert.equal(init.status, 0, init.stderr);
+      const r = run(root, '--unowned');
+      assert.equal(r.code, 1);
+      assert.match(r.out, /unowned: src\/stray\.ts/);
+      assert.doesNotMatch(r.out, /node_modules/);
+      assert.doesNotMatch(r.out, /unowned: package\.json/);
+      assert.doesNotMatch(r.out, /unowned: plans\/T00-foundation\.md/);
+      assert.equal(run(root).code, 0, 'without the flag, an unowned file is not a failure');
+    },
+  );
+});
+
+test("the run's own files have an owner, RUN, listed in the plan index", () => {
+  const index = ['---', 'owns: [architecture.md, AGENTS.md, CLAUDE.md, docs/RUN_LOG.md, .githooks/**]', '---', '', '# Plans', ''].join('\n');
+  withBuild(
+    {
+      'plans/README.md': index,
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[package.json]' }),
+      'architecture.md': '# design\n',
+      'AGENTS.md': '# agents\n',
+      'CLAUDE.md': '@AGENTS.md\n',
+      'docs/RUN_LOG.md': '# log\n',
+      '.githooks/commit-msg': '#!/bin/sh\n',
+      'package.json': '{}\n',
+    },
+    (root) => {
+      assert.equal(spawnSync('git', ['init', '-q', '-b', 'main', root]).status, 0);
+      const r = run(root, '--unowned');
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /RUN \(the run's own files, plans\/README\.md\)/);
+      assert.match(r.out, /1 plans/, 'RUN is not counted as a plan');
+      assert.deepEqual(run(root, '--owner', 'architecture.md'), { code: 0, out: 'RUN\n' });
+      assert.deepEqual(run(root, '--owner', 'plans/README.md'), { code: 0, out: 'RUN\n' });
+      assert.deepEqual(run(root, '--owner', '.githooks/commit-msg'), { code: 0, out: 'RUN\n' });
+    },
+  );
+});
+
+test('a plan may not own what the run owns', () => {
+  withBuild(
+    {
+      'plans/README.md': '---\nowns: [AGENTS.md, docs/**]\n---\n# Plans\n',
+      'plans/T05-release.md': plan('T05-release', { owns: '[README.md, docs/screenshots/**]' }),
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /overlap: T05-release owns "docs\/screenshots\/\*\*" and RUN owns "docs\/\*\*"/);
+    },
+  );
+});
+
+test('a plan index with no frontmatter means no RUN owner', () => {
+  withBuild(
+    {
+      'plans/README.md': '# Plans\n',
+      'plans/T00-foundation.md': plan('T00-foundation', { owns: '[package.json]' }),
+    },
+    (root) => {
+      const r = run(root);
+      assert.equal(r.code, 0, r.out);
+      assert.doesNotMatch(r.out, /RUN/);
+      assert.deepEqual(run(root, '--owner', 'plans/README.md'), { code: 1, out: 'none\n' });
+    },
+  );
+});
+
+test('no plans at all is a failure, and an unknown flag is bad usage', () => {
+  withBuild({ 'README.md': '\n' }, (root) => {
+    const r = run(root);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /no plans found/);
+    assert.equal(run(root, '--frobnicate').code, 2);
+  });
+});
