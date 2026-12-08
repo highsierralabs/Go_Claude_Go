@@ -48,7 +48,13 @@ evidence tags in use.
    marked as starting values unless a requirement fixes them.
 6. **Verification.** For each requirement, the check that proves it: a command, a test, a
    screenshot looked at, a measurement. Then **what cannot be verified here** and why. Then
-   the gate: the one command that says the committed tree is good.
+   the gate: the one command that says the committed tree is good. Then the **release
+   checks**: every check a release depends on that is not in the gate (too slow for every
+   push, another browser, a device), each by its command. The gate's name does not say
+   what it covers: a release needs the gate and each of these, and the closeout reports
+   each by name. A gate that shortens the output of its members keeps every line that
+   qualifies a pass (a retry, a fallback, a skipped case): a pass that hides how it passed
+   reads as more than it is.
 7. **What is agreed.** See below.
 8. **Task decomposition.** A table: task id, plan, owned paths, needs. Then the order,
    as a line such as `T00 -> T01, T02 -> T03 .. T07 (in parallel) -> T08 -> T09`. Say which

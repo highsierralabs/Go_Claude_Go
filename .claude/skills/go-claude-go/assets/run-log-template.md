@@ -88,6 +88,7 @@ None so far.
 | Finished | YYYY-MM-DD HH:MM |
 | Release tag | `slug-v1.0.0` |
 | Gate | the command and its result over the release commit |
+| Release checks | each check the design lists outside the gate, by its command, and its result over the release commit |
 | Usage at finish | |
 | Tools installed on the machine | |
 

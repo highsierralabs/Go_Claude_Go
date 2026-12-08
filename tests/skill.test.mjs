@@ -61,6 +61,17 @@ test('SKILL.md section references resolve', () => {
   }
 });
 
+test('release checks outside the gate are named in the design, section 10 and the closeout', () => {
+  // Three places must agree, or a build can call itself finished on the gate alone.
+  const design = read('references/design.md');
+  assert.match(design, /\*\*release\s+checks\*\*: every check a release depends on that is not in the gate/, 'design.md lists them');
+  assert.match(design, /keeps every line that\s+qualifies a pass/, 'design.md: a gate keeps what qualifies a pass');
+  const skillText = read('SKILL.md');
+  assert.match(skillText, /every release check the\s+design lists outside it/, 'section 10: finished');
+  assert.match(skillText, /Run the gate and the release checks over the committed tree/, 'section 10: the tag');
+  assert.match(read('assets/run-log-template.md'), /^\| Release checks \|/m, 'the closeout table has the row');
+});
+
 test('plain ASCII plus the section sign, LF line endings', () => {
   // The section sign is how the builds cite architecture.md, so the references use it.
   for (const file of files) {

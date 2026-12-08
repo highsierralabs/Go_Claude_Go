@@ -424,9 +424,10 @@ incident; it goes to the plan that owns the code.
 
 The build is finished when every requirement in `architecture.md` is met and verified or
 is listed as unverifiable here with the reason, every plan is `done` or `abandoned` with
-its outcome written, the gate (with `plans-check --unowned`) is green over the committed
-tree, and a round of independent review and of stranger's-eyes testing found nothing that
-matters. "It runs" is not finished, and neither is "the first version works".
+its outcome written, the gate (with `plans-check --unowned`) and every release check the
+design lists outside it are green over the committed tree, and a round of independent
+review and of stranger's-eyes testing found nothing that matters. "It runs" is not
+finished, and neither is "the first version works".
 
 The last plan is the release task. It owns and writes:
 
@@ -441,7 +442,8 @@ Then you, as orchestrator:
    the run log: approved changes by their `DC` id, and the starting values that moved.
 2. Fill in the run log's closeout and set "Who commits" in the profile to commits on
    request from here on: the standing request ends with the release. Commit both.
-3. Run the gate over the committed tree, and tag that commit `<slug>-v1.0.0`, annotated.
+3. Run the gate and the release checks over the committed tree, and tag that commit
+   `<slug>-v1.0.0`, annotated.
 4. **Delivery.** With a private remote: `git push --follow-tags`. With local only: no
    remote and no push; say that no copy exists off the machine.
 
