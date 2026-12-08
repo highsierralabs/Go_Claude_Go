@@ -1970,7 +1970,8 @@ describe('gcg-evidence: review round 4', { concurrency: 4 }, () => {
   test('4.2, 4.4, 4.10: a requirement id is a data row of a real table: header, delimiter, rows', T, async () => {
     const cases = {
       'a lone row with no table around it': ['| R1 | removed requirement |\n', ['R1'], []],
-      'a row inside a fence that follows an indented code line': ['    ~~~\n\n~~~\n| R1 | example |\n~~~\n', ['R1'], []],
+      // Review 5.12: a whole table inside the fence, so that only the fence keeps it from counting.
+      'a table inside a fence that follows an indented code line': ['    ~~~\n\n~~~\n| Id | Text |\n|---|---|\n| R1 | example |\n~~~\n', ['R1'], []],
       'a header above a short delimiter, and a data row followed by a row that starts with dashes': ['| R1 | Description |\n|-|-|\n| R2 | real |\n| --- retired | note |\n', ['R1'], ['R2']],
       'a table with an indented, aligned delimiter': ['Text.\n\n | Id | What |\n | :--- | ---: |\n | R1 | real |\n | R3 | real |\n', [], ['R3']],
     };
@@ -2015,7 +2016,10 @@ describe('gcg-evidence: review round 4', { concurrency: 4 }, () => {
       if (!hostUsable) return;
       if (!link(t, join(root, 'no-such-folder'), join(runsDir(root), HOST), 'junction')) return;
       const a = await assessOk(root);
-      assert.ok(!JSON.stringify(a).toLowerCase().includes(HOST.toLowerCase()), 'the machine\'s name, taken from a folder name, reached the assessment');
+      // Review 5.13: compared entry by entry, so that a machine called "host" does not find its
+      // name inside the token that replaced it.
+      assert.ok(a.invalid_receipts.includes('<host>'), JSON.stringify(a.invalid_receipts));
+      assert.ok(!a.invalid_receipts.some((n) => n.toLowerCase() === HOST.toLowerCase()), 'the machine\'s name, taken from a folder name, reached the assessment');
       assert.equal(a.invalid_receipts.length, 2);
     });
   });
@@ -2044,6 +2048,43 @@ describe('gcg-evidence: review round 4', { concurrency: 4 }, () => {
       assert.equal(await applies(root, 'unit-ok'), 'current');
       put(root, 'node_modules', 'changed\n');
       assert.equal(await applies(root, 'unit-ok'), 'stale');
+    });
+  });
+});
+
+// Review round 5 (Codex, gpt-6.2-astra, on commit 5ab44e6). The number is the finding's. Only
+// the findings in the requirement-id reader and one slip in the walk were answered; the rest are
+// listed, not fixed.
+describe('gcg-evidence: review round 5', { concurrency: 4 }, () => {
+  test('5.1 to 5.4: a table in a comment, with unequal columns, or past a heading is not read; one without outer pipes is', T, async () => {
+    const cases = {
+      'a table inside an HTML comment': ['<!--\n| Id | Text |\n|---|---|\n| R1 | retired |\n-->\n', ['R1'], []],
+      'a delimiter with fewer columns than its header': ['| ID | Description |\n| --- |\n| R1 | retired |\n', ['R1'], []],
+      'a heading with a pipe in it, right after a table': ['| Id | Text |\n|---|---|\n| R2 | real |\n# Change | log\n| R1 | retired |\n', ['R1'], ['R2']],
+      'a table written without outer pipes': ['ID | Description\n--- | ---\nR1 | shipping\nR4 | more\n', [], ['R4']],
+    };
+    for (const [name, [text, unknown, manual]] of Object.entries(cases)) {
+      await withBuild({ files: { 'architecture.md': `# Design\n\n${text}` } }, async (root) => {
+        const a = await assessOk(root);
+        assert.deepEqual(a.coverage.unknown, unknown, `${name}: unknown`);
+        assert.deepEqual(a.coverage.manual, manual, `${name}: manual`);
+      });
+    }
+  });
+
+  test('5.7: a link to a node_modules folder is as unread as the folder', T, async (t) => {
+    const c = contract();
+    c.inputs.code = { include: ['vendor/**', 'package-lock.json', 'checks/**'] };
+    await withBuild({ contract: c, files: { 'node_modules/dep.js': '// a dependency\n' } }, async (root) => {
+      try {
+        symlinkSync(join(root, 'node_modules'), join(root, 'vendor'), 'junction');
+      } catch (e) {
+        t.skip(`this account cannot make links here (${e.code})`);
+        return;
+      }
+      await runCheck(root, 'unit', 0);
+      put(root, 'node_modules/dep.js', '// changed\n');
+      assert.equal(ob(await assessOk(root), 'unit-ok').applicability, 'current');
     });
   });
 });

@@ -341,10 +341,13 @@ export function inputFiles(root, set) {
   const flat = (p) => realpathSync(p).replaceAll('\\', '/').toLowerCase().replace(/\/+$/, '');
   const base = flat(root);
   /** Whether a real path lies in a folder of this build that is never read. */
-  const realNeverRead = (real) => {
+  const realNeverRead = (real, kind) => {
     if (real !== base && !real.startsWith(`${base}/`)) return false;
     const inside = real.slice(base.length + 1).split('/');
-    return inside.includes('.git') || inside.slice(0, -1).includes('node_modules') || neverReadPath(inside.slice(0, 2).join('/'));
+    // A folder called node_modules counts wherever it stands, the link's own target included; a
+    // file of that name is just a file.
+    const folders = kind === 'folder' ? inside : inside.slice(0, -1);
+    return inside.includes('.git') || folders.includes('node_modules') || neverReadPath(inside.slice(0, 2).join('/'));
   };
   const found = [];
   // `trail` holds the real path of every folder between the root and here, so that a link back
@@ -378,7 +381,7 @@ export function inputFiles(root, set) {
       // Git's own (a folder, or the one-line file a linked worktree has) is never read. Nor is a
       // node_modules folder, nor the build's own run and assessment folders.
       if (lower === '.git' || (kind === 'folder' && lower === 'node_modules') || neverReadPath(path)) continue;
-      if (real && realNeverRead(real)) {
+      if (real && realNeverRead(real, kind)) {
         if (kind === 'file' && named) throw new ConfigError(`${path} is a link to a file in a folder that is never read`);
         continue;
       }
@@ -1079,11 +1082,14 @@ function assessObligation(root, contract, id, runs, cache, scrub) {
  * example of a row. A fence closes on a line of the same mark at least as long as its opener.
  */
 export function requirementIds(text) {
-  // Read as Markdown reads it, and no more loosely: a table is a header row with a delimiter row
-  // right under it, then data rows until a line that is not a row; a fence opens on at most three
-  // spaces of indent and closes on a line of the same mark at least as long.
-  const lines = text.split(/\r?\n/);
+  // The common cases of a Markdown table, read strictly: a header row with a delimiter row of
+  // the same number of columns right under it, then data rows until a blank line, a line with
+  // no pipe, a heading or a quotation; outer pipes optional. Nothing inside an HTML comment or a
+  // code fence; a fence opens on at most three spaces of indent and closes on a line of the same
+  // mark at least as long. Not a full Markdown parser: the reference says what it leaves out.
+  const lines = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '').split(/\r?\n/);
   const isDelimiter = (line) => /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(line) && line.includes('-');
+  const columns = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').length;
   const ids = [];
   let fence = null;
   let inTable = false;
@@ -1100,17 +1106,18 @@ export function requirementIds(text) {
       continue;
     }
     if (!inTable) {
-      if (line.includes('|') && isDelimiter(lines[i + 1] ?? '')) {
+      const under = lines[i + 1] ?? '';
+      if (line.includes('|') && isDelimiter(under) && columns(line) === columns(under)) {
         inTable = true;
         i++; // the header row is not data; the delimiter row is skipped with it
       }
       continue;
     }
-    if (line.trim() === '' || !line.includes('|')) {
+    if (line.trim() === '' || !line.includes('|') || /^ {0,3}(#{1,6}[ \t]|>)/.test(line)) {
       inTable = false;
       continue;
     }
-    const row = /^ {0,3}\|[ \t]*(R\d+)[ \t]*\|/.exec(line);
+    const row = /^ {0,3}\|?[ \t]*(R\d+)[ \t]*\|/.exec(line);
     if (row && !ids.includes(row[1])) ids.push(row[1]);
   }
   return ids;

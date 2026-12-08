@@ -426,12 +426,17 @@ obligations registered: `coverage.manual` lists what the receipts say nothing ab
 A boundary that requires nothing is not a configuration error: the assessment is made,
 and is `blocked`.
 
-Requirement ids are read from the design file as Markdown reads it, and no more loosely.
-An id is the first cell, `R` and digits, of a data row of a table: `| R1 | ...`. A table
-is a header row with a delimiter row (`|---|---|`) right under it, then data rows until a
-line that is not a row. So a header row is not an id, a lone row with no table around it
-is not one, and neither is a row inside a code fence. A fence opens on at most three
-spaces of indent and closes on a line of the same mark at least as long.
+Requirement ids are read from the design file's tables, strictly, in the common cases of
+Markdown; this is not a Markdown parser. An id is the first cell, `R` and digits, of a
+data row of a table: `| R1 | ...`. A table is a header row with a delimiter row
+(`|---|---|`) of the same number of columns right under it, then data rows until a blank
+line, a line with no pipe, a heading or a quotation; the outer pipes may be left off. So
+a header row is not an id, a lone row with no table around it is not one, and neither is
+a row inside a code fence or an HTML comment. A fence opens on at most three spaces of
+indent and closes on a line of the same mark at least as long. Not read as Markdown
+would: a table inside a list item or a quotation, an escaped pipe, and a table ended by
+a block this list does not name. Write the requirements as a plain table at the left
+margin, as the design reference shows, and the ids are read.
 
 ## Limits
 
@@ -449,6 +454,15 @@ spaces of indent and closes on a line of the same mark at least as long.
   Windows one here.
 - Plans are read by `plans-check.mjs`, with its rules. It accepts a frontmatter list that
   never closes and reads the items it finds; the assessment inherits that.
+- An exclude rules out files, not folders. A folder is opened if an include could match
+  something in it, even when an exclude would then rule out all of it; one that cannot be
+  read stops the fingerprint. A folder reached through a link is checked against the
+  never-read rule at the link; what lies beneath a linked folder is read as ordinary
+  files, so a link to a parent of a never-read folder can bring its files in. A link
+  back to a folder already on the way is found by real path without regard to case, which
+  on a disk that tells `src` from `SRC` can skip a folder that is not a loop.
+- A report checks that `--by` and `--source` are words, not that they are true or useful:
+  a path given for either is scrubbed to `<path>` and the report still counts.
 - A writer that is stopped between taking its lock and releasing it leaves the lock file
   beside the receipt it was writing; the next writer is refused and says so. Remove the
   lock by hand.
