@@ -2,7 +2,7 @@
   "schema": "gcg-contract/1",
   "requirements": { "source": "architecture.md" },
   "inputs": {
-    "code": { "include": ["src/**", "scripts/**", "tests/**", "package.json", "package-lock.json"] }
+    "code": { "include": ["src/**", "scripts/**", "tests/**", "package.json", "package-lock.json"], "exclude": ["scripts/gcg-evidence.mjs"] }
   },
   "checks": {
     "gate": {

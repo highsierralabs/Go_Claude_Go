@@ -19,13 +19,14 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, hostname, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..');
@@ -71,7 +72,8 @@ function observation(extra = {}) {
 function contract({ checks = { unit: passCheck() }, obligations, requires, inputs = DEFAULT_INPUTS, extra = {} } = {}) {
   obligations ??= Object.fromEntries(Object.entries(checks).map(([id, c]) => [`${id}-ok`, obligation(id, { subject: c.subject })]));
   requires ??= Object.keys(obligations);
-  return { schema: 'gcg-contract/1', inputs, checks, obligations, boundaries: { release: { requires } }, ...extra };
+  // A copy, so that a test which edits its contract's inputs cannot change another test's.
+  return { schema: 'gcg-contract/1', inputs: structuredClone(inputs), checks, obligations, boundaries: { release: { requires } }, ...extra };
 }
 
 const RESULT = (cases, extra = {}) => ({ schema: 'gcg-result/1', cases, ...extra });
@@ -804,7 +806,9 @@ describe('gcg-evidence', { concurrency: 4 }, () => {
       assert.equal(ids.length, 1, JSON.stringify(ids));
       assert.deepEqual(receiptOnDisk(root, ids[0]), r.json.receipt);
       const a = await assessOk(root);
-      assert.notEqual(ob(a, 'ghost-ok').outcome, 'pass');
+      // Review 1.19: the attempt is not lost. Its receipt is the one assessed.
+      assert.equal(ob(a, 'ghost-ok').outcome, 'inconclusive');
+      assert.equal(ob(a, 'ghost-ok').receipt, ids[0]);
       assert.equal(a.eligible, false);
     }));
 
@@ -868,9 +872,10 @@ describe('gcg-evidence', { concurrency: 4 }, () => {
   test('F17: an empty release boundary is never eligible', T, () =>
     withBuild({ contract: contract({ requires: [] }) }, async (root) => {
       await runCheck(root, 'unit', 0);
-      const a = await assess(root);
-      assert.ok(!(a.code === 0 && a.json?.eligible === true), a.why);
-      if (a.code === 0) assert.equal(a.json.decision, 'blocked');
+      // Review 1.17: not a configuration error. The assessment is made, and is blocked.
+      const a = await assessOk(root);
+      assert.equal(a.decision, 'blocked');
+      assert.equal(a.eligible, false);
     }));
 
   test('F18: a plan marked done without its check run is not evidence', T, () =>
@@ -1059,8 +1064,9 @@ describe('gcg-evidence', { concurrency: 4 }, () => {
       check('the receipt', JSON.parse(raw), [...paths, ...names]);
       for (const n of [...paths, ...names]) assert.ok(!norm(raw).includes(norm(JSON.stringify(n).slice(1, -1))), 'the receipt file, as text');
       assert.ok(r.scrubbed > 0, 'the scrub counted its replacements');
-      assert.equal(r.environment.observed.host, '<host>');
-      assert.equal(r.environment.observed.user, '<user>');
+      // Review 1.23: a name shorter than three characters is left alone, by the specification.
+      if (hostname().length >= 3) assert.equal(r.environment.observed.host, '<host>');
+      if (userInfo().username.length >= 3) assert.equal(r.environment.observed.user, '<user>');
       assert.ok(existsSync(join(runsDir(root), r.id, 'stdout.log')), 'the unscrubbed log stays in the run folder');
       for (const name of ['started.json', 'inputs.json']) {
         const f = join(runsDir(root), r.id, name);
@@ -1260,6 +1266,23 @@ describe('gcg-evidence: reconciliation', () => {
     });
   });
 
+  test('the templates are a valid contract and a valid open-items file, and the runner is not among the inputs', T, () => {
+    const template = JSON.parse(readFileSync(join(repo, 'harness', 'evidence-contract-template.json'), 'utf8'));
+    const items = readFileSync(join(repo, 'harness', 'open-items-template.json'), 'utf8');
+    const files = { '.gcg/open-items.json': items, 'src/main.js': '// the product\n', 'tests/a.test.js': '// a test\n', 'package.json': '{}\n' };
+    return withBuild({ contract: template, files }, async (root) => {
+      const s = await gcg(root, 'status');
+      assert.equal(s.code, 0, s.why);
+      assert.equal(s.json.eligible, false, 'nothing has run');
+      put(root, 'scripts/gate.mjs', 'console.log("gate");\n');
+      await runCheck(root, 'gate', 0);
+      put(root, 'scripts/gcg-evidence.mjs', readFileSync(join(root, 'scripts', 'gcg-evidence.mjs'), 'utf8') + '\n// a later version of the runner\n');
+      assert.equal(ob((await gcg(root, 'status')).json, 'gate-green').applicability, 'current', 'replacing the runner does not make a receipt stale');
+      put(root, 'scripts/gate.mjs', 'console.log("another gate");\n');
+      assert.equal(ob((await gcg(root, 'status')).json, 'gate-green').applicability, 'stale', 'the control: the gate script is an input');
+    });
+  });
+
   test('F14: a result file changed after the run fails integrity', T, () =>
     withBuild({ contract: contract({ checks: { views: resultCheck('specs/v.json', { required_cases: ['v'] }) } }), files: { 'specs/v.json': spec(RESULT([{ id: 'v', outcome: 'pass' }])) } }, async (root) => {
       const r = await runCheck(root, 'views', 0);
@@ -1270,6 +1293,759 @@ describe('gcg-evidence: reconciliation', () => {
       assert.equal(ob(a, 'views-ok').integrity, 'failed');
       assert.equal(a.eligible, false);
     }));
+});
+
+// Review round 1 (Codex, gpt-6.2-astra, on commit 342c736). One test per accepted finding that
+// can be shown on this machine; the number is the finding's. Each was run against the reviewed
+// runner first: the ones that name a runner defect failed there.
+describe('gcg-evidence: review round 1', { concurrency: 4 }, () => {
+  const HOST = hostname();
+  const hostUsable = HOST.length >= 3 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(HOST);
+  const rooted = (...segs) => ['', ...segs].join('/');
+  const applies = async (root, id) => ob(await assessOk(root), id).applicability;
+
+  test('1.1: a file measured against another is stale once the other changes or goes', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { file: artifactCheck('docs/release/app.html', { same_as: 'dist/app.html' }) },
+          obligations: { 'file-ok': obligation('file', { subject: 'artifact', artifact: 'docs/release/app.html' }) },
+        }),
+        files: { 'docs/release/app.html': '<html>one</html>\n', 'dist/app.html': '<html>one</html>\n' },
+      },
+      async (root) => {
+        await runCheck(root, 'file', 0);
+        assert.equal((await assessOk(root)).decision, 'ready');
+        put(root, 'dist/app.html', '<html>two</html>\n');
+        const a = await assessOk(root);
+        assert.equal(ob(a, 'file-ok').applicability, 'stale', JSON.stringify(ob(a, 'file-ok').reasons));
+        assert.equal(a.eligible, false);
+        rmSync(join(root, 'dist', 'app.html'));
+        assert.equal(await applies(root, 'file-ok'), 'stale');
+      },
+    ));
+
+  test('1.2: a check that creates the artifact it is about, without saying it builds it, is qualified and stale', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { maker: proc(['checks/touch.mjs', 'dist/new.html', '<html>new</html>\n'], { subject: 'artifact', artifact: 'dist/new.html' }) },
+          obligations: { 'maker-ok': obligation('maker', { subject: 'artifact', artifact: 'dist/new.html' }) },
+        }),
+      },
+      async (root) => {
+        const r = await runCheck(root, 'maker', 0);
+        assert.equal(r.artifact.before, null);
+        assert.ok(r.qualifications.some((q) => q.startsWith('runner: ')), JSON.stringify(r.qualifications));
+        assert.equal(await applies(root, 'maker-ok'), 'stale');
+      },
+    ));
+
+  test('1.3: an observation is about a file, so an obligation on the source cannot take one', T, () =>
+    withBuild({ contract: contract({ obligations: { phone: observation({ subject: 'source' }) } }) }, async (root) => {
+      expectError(await gcg(root, 'status'), 'status');
+    }));
+
+  test('1.4: a receipt that lacks what its kind must hold is invalid and does not count', T, () =>
+    withBuild({ contract: contract({ obligations: { item: observation() } }) }, async (root) => {
+      put(root, '.gcg/runs/sample/receipt.json', JSON.stringify({ schema: 'gcg-receipt/1', id: 'sample', kind: 'observation', obligation: 'item', outcome: 'pass', finished: 'bad' }));
+      const a = await assessOk(root);
+      assert.equal(ob(a, 'item').outcome, 'not_run');
+      assert.deepEqual(a.invalid_receipts, ['sample']);
+      assert.equal(a.eligible, false);
+    }));
+
+  test('1.5: a required environment value is compared as the receipt holds it, scrubbed alike', { ...T, skip: !hostUsable }, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { where: resultCheck('specs/where.json', { required_cases: ['a'] }) },
+          obligations: { 'where-ok': obligation('where', { environment: { machine: HOST } }) },
+        }),
+        files: { 'specs/where.json': spec(RESULT([{ id: 'a', outcome: 'pass' }], { environment: { machine: HOST } })) },
+      },
+      async (root) => {
+        const r = await runCheck(root, 'where', 0);
+        assert.equal(r.environment.observed.machine, '<host>');
+        const a = await assessOk(root);
+        assert.equal(ob(a, 'where-ok').applicability, 'current', JSON.stringify(ob(a, 'where-ok').reasons));
+      },
+    ));
+
+  test('1.6: a null where a list or an object belongs is a malformed result, not an omitted field', T, () => {
+    const variants = {
+      attempts: RESULT([{ id: 'x', outcome: 'pass', attempts: null }]),
+      qualifications: RESULT([{ id: 'x', outcome: 'pass', qualifications: null }]),
+      environment: RESULT([{ id: 'x', outcome: 'pass' }], { environment: null }),
+    };
+    const checks = Object.fromEntries(Object.keys(variants).map((k) => [k, resultCheck(`specs/${k}.json`, { required_cases: ['x'] })]));
+    const files = Object.fromEntries(Object.entries(variants).map(([k, v]) => [`specs/${k}.json`, spec(v)]));
+    return withBuild({ contract: contract({ checks }), files }, async (root) => {
+      for (const k of Object.keys(variants)) assert.equal((await runCheck(root, k, 1)).outcome, 'inconclusive', k);
+    });
+  });
+
+  test('1.7, 1.28: "./" before a glob changes nothing, in an include or against an exclude', T, async () => {
+    const seen = contract();
+    seen.inputs.code = { include: ['package-lock.json', './src/*.js', 'checks/**'] };
+    await withBuild({ contract: seen }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      put(root, 'src/a.js', 'export const a = 5;\n');
+      assert.equal(await applies(root, 'unit-ok'), 'stale');
+    });
+    const excluded = contract();
+    excluded.inputs.code = { include: ['package-lock.json', './src/a.js', 'checks/**'], exclude: ['src/a.js'] };
+    await withBuild({ contract: excluded }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      put(root, 'src/a.js', 'export const a = 5;\n');
+      assert.equal(await applies(root, 'unit-ok'), 'current', 'the exclude wins whatever the spelling');
+    });
+  });
+
+  test('1.10: a requirement id is one row of a table, not three lines that happen to follow', T, () =>
+    withBuild({ files: { 'architecture.md': '# Design\n\n|\nR1\n| stray text\n' } }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      const a = await assessOk(root);
+      assert.deepEqual(a.coverage.unknown, ['R1']);
+      assert.equal(a.eligible, false);
+    }));
+
+  test('1.12: an assessment is scrubbed too, in its file and in both printed forms', T, () => {
+    const path = rooted('private', 'mount', 'log');
+    const items = { schema: 'gcg-open-items/1', items: [{ id: 'OI-1', obligation: null, question: `See ${path}`, evidence: 'e', resolves_by: 'r', owner: 'operator', blocks: ['release'], state: 'open' }] };
+    return withBuild({ files: { '.gcg/open-items.json': JSON.stringify(items) } }, async (root) => {
+      const a = await assessOk(root);
+      assert.ok(!JSON.stringify(a).includes(path), 'the JSON output');
+      assert.ok(!readFileSync(join(root, '.gcg', 'assessments', `${a.id}.json`), 'utf8').includes(path), 'the file');
+      const text = await start(root, ['assess', '--boundary', 'release'], { json: false }).done;
+      assert.equal(text.code, 0, text.why);
+      assert.ok(!text.out.includes(path), 'the table');
+      assert.ok(text.out.includes('OI-1'), 'the item itself is still listed');
+    });
+  });
+
+  // A path as an environment key was scrubbed after round 1. Round 2 showed that rewriting keys
+  // breaks more than it protects, so such a key is now refused: see test 2.3.
+  test('1.13: the scrub reaches paths in other scripts and file URLs', T, () => {
+    const other = rooted('数据', 'cache');
+    const url = `file://${rooted('opt', 'device', 'log')}`;
+    const result = RESULT([{ id: 'only', outcome: 'pass', attempts: [{ outcome: 'pass', note: `at ${other} and ${url}` }] }]);
+    return withBuild({ contract: contract({ checks: { paths: resultCheck('specs/p.json', { required_cases: ['only'] }) } }), files: { 'specs/p.json': spec(result) } }, async (root) => {
+      const r = await runCheck(root, 'paths', 0);
+      const raw = JSON.stringify(r);
+      for (const [what, needle] of [['a path in another script', other], ['a file URL', rooted('opt', 'device')]]) assert.ok(!raw.includes(needle), `${what} survived: ${needle}`);
+    });
+  });
+
+  test('1.14, 1.25: a handover is scrubbed, and a malformed one leaves no folder', T, () =>
+    withBuild({ contract: contract({ obligations: { phone: observation() } }), files: { 'dist/app.html': '<html>a</html>\n' } }, async (root) => {
+      const bad = await gcg(root, 'record', 'phone', '--artifact', 'dist/app.html', '--env', 'broken');
+      expectError(bad, 'a malformed --env');
+      assert.deepEqual(runIds(root), [], 'no run folder is left');
+      const path = rooted('private', 'device', 'cache');
+      const id = await handover(root, 'phone', 'dist/app.html', [`cache=${path}`]);
+      assert.ok(!readFileSync(join(runsDir(root), id, 'handover.json'), 'utf8').includes(path));
+    }));
+
+  test('1.15: a pass after a failed attempt reaches the assessment even when the check declared nothing', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { retry: resultCheck('specs/r.json', { required_cases: ['a'] }) } }),
+        files: { 'specs/r.json': spec(RESULT([{ id: 'a', outcome: 'pass', attempts: [{ outcome: 'fail' }, { outcome: 'pass' }] }])) },
+      },
+      async (root) => {
+        const r = await runCheck(root, 'retry', 0);
+        assert.ok(r.qualifications.some((q) => /^runner: a: .*failed attempt/.test(q)), JSON.stringify(r.qualifications));
+        const o = ob(await assessOk(root), 'retry-ok');
+        assert.ok(o.qualifications.some((q) => /failed attempt/.test(q)), JSON.stringify(o.qualifications));
+      },
+    ));
+
+  test('1.16: something that is not a file where an output was recorded fails integrity', T, () =>
+    withBuild({}, async (root) => {
+      const r = await runCheck(root, 'unit', 0);
+      const log = join(runsDir(root), r.id, 'stdout.log');
+      unlinkSync(log);
+      mkdirSync(log);
+      const a = await assessOk(root);
+      assert.equal(ob(a, 'unit-ok').integrity, 'failed');
+      assert.equal(a.eligible, false);
+    }));
+
+  test('1.18: the subject alone puts evidence out of scope', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { h: passCheck({ subject: 'harness' }) },
+          obligations: { 'as-source': obligation('h', { subject: 'source' }), 'as-harness': obligation('h', { subject: 'harness' }) },
+        }),
+      },
+      async (root) => {
+        await runCheck(root, 'h', 0);
+        const a = await assessOk(root);
+        assert.equal(ob(a, 'as-source').applicability, 'out_of_scope');
+        assert.equal(ob(a, 'as-harness').applicability, 'current');
+      },
+    ));
+
+  test('1.20: a glob written in another case still names the file', T, () => {
+    const c = contract();
+    c.inputs.code = { include: ['SRC/*.JS', 'checks/**', 'package-lock.json'] };
+    return withBuild({ contract: c }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      put(root, 'src/a.js', 'export const a = 5;\n');
+      assert.equal(await applies(root, 'unit-ok'), 'stale');
+    });
+  });
+
+  test('1.21: an observation is about the bytes handed over, and keeps what the report adds', T, () =>
+    withBuild(
+      {
+        contract: contract({ obligations: { phone: observation({ artifact: 'dist/app.html', environment: { device: 'phone' } }) } }),
+        files: { 'dist/app.html': '<html>A</html>\n' },
+      },
+      async (root) => {
+        const id = await handover(root, 'phone', 'dist/app.html');
+        put(root, 'dist/app.html', '<html>B</html>\n');
+        const rec = await report(root, id, 'pass', ['device=phone']);
+        assert.equal(rec.artifact.after.sha256, sha256('<html>A</html>\n'), 'the hash is the handover\'s, not the report\'s');
+        assert.deepEqual(rec.environment.reported, { device: 'phone' }, 'a value given with the report is kept');
+        assert.equal(await applies(root, 'phone'), 'stale', 'the file is B now');
+        put(root, 'dist/app.html', '<html>A</html>\n');
+        assert.equal(await applies(root, 'phone'), 'current');
+      },
+    ));
+
+  test('1.22, 1.27: a reported failure is a fail at exit zero, required or not, and beside a malformed case', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { extra: resultCheck('specs/extra.json', { required_cases: ['a'] }), mixed: resultCheck('specs/mixed.json', { required_cases: ['x'] }) } }),
+        files: {
+          'specs/extra.json': spec(RESULT([{ id: 'a', outcome: 'pass' }, { id: 'b', outcome: 'fail' }])),
+          'specs/mixed.json': spec(RESULT([{ id: 'x', outcome: 'fail' }, { id: 'y', outcome: 'typo' }])),
+        },
+      },
+      async (root) => {
+        assert.equal((await runCheck(root, 'extra', 1)).outcome, 'fail');
+        assert.equal((await runCheck(root, 'mixed', 1)).outcome, 'fail');
+      },
+    ));
+
+  test('1.24: an id that holds the machine\'s name is not scrubbed out of its own receipt', { ...T, skip: !hostUsable }, () => {
+    const id = `on-${HOST}`;
+    return withBuild({ contract: contract({ checks: { [id]: passCheck() } }) }, async (root) => {
+      await runCheck(root, id, 0);
+      const a = await assessOk(root);
+      assert.equal(ob(a, `${id}-ok`).outcome, 'pass');
+      assert.equal(ob(a, `${id}-ok`).applicability, 'current');
+      assert.deepEqual(a.invalid_receipts, []);
+    });
+  });
+
+  test('1.28, 1.30, 1.32: a glob into a never-read folder, a rooted executable and an overlong timeout are refused', T, async () => {
+    const variants = {
+      'an include inside .git': (c) => c.inputs.code.include.push('.git/HEAD'),
+      'an include inside node_modules': (c) => c.inputs.code.include.push('node_modules/dep/**'),
+      'an executable given by a rooted path': (c) => (c.checks.unit.run = [rooted('bin', 'true')]),
+      'a timeout too long for a timer': (c) => (c.checks.unit.timeout_s = 2147484),
+    };
+    for (const [name, change] of Object.entries(variants)) {
+      const c = contract();
+      change(c);
+      await withBuild({ contract: c }, async (root) => expectError(await gcg(root, 'status'), name));
+    }
+  });
+
+  test('1.31: a plans folder with no plan in it is a build with no plans', T, () =>
+    withBuild({ files: { 'plans/T00-foundation.md': null, 'plans/README.md': '# Plans\n' } }, async (root) => {
+      assert.equal((await assessOk(root)).plans, null);
+    }));
+
+  test('1.34: an option that belongs to another command is refused, not ignored', T, () =>
+    withBuild({}, async (root) => {
+      await runCheck(root, 'unit', 0);
+      expectError(await gcg(root, 'status', '--mode', 'enforce'), 'status --mode enforce');
+      expectError(await gcg(root, 'run', 'unit', '--boundary', 'release'), 'run --boundary');
+      expectError(await gcg(root, 'status', '--artifact', 'dist/app.html'), 'status --artifact');
+    }));
+});
+
+// Review round 2 (Codex, gpt-6.2-astra, on round 1's fixes). The number is the finding's.
+describe('gcg-evidence: review round 2', { concurrency: 4 }, () => {
+  const rooted = (...segs) => ['', ...segs].join('/');
+  const applies = async (root, id) => ob(await assessOk(root), id).applicability;
+  const loadRunner = (root) => import(pathToFileURL(join(root, 'scripts', 'gcg-evidence.mjs')).href);
+  const editReceipt = (root, id, change) => {
+    const file = join(runsDir(root), id, 'receipt.json');
+    const r = JSON.parse(readFileSync(file, 'utf8'));
+    change(r);
+    writeFileSync(file, JSON.stringify(r, null, 2));
+  };
+
+  test('2.1, 2.16: a receipt missing a digest, or with a field of the wrong shape, is invalid and never crashes an assessment', T, () =>
+    withBuild(
+      { contract: contract({ checks: { a: passCheck(), b: passCheck(), c: passCheck() }, obligations: { 'a-ok': obligation('a'), 'b-ok': obligation('b'), 'c-ok': obligation('c'), phone: observation() } }), files: { 'dist/app.html': '<html>a</html>\n' } },
+      async (root) => {
+        const a = await runCheck(root, 'a', 0);
+        const b = await runCheck(root, 'b', 0);
+        const c = await runCheck(root, 'c', 0);
+        const p = await handover(root, 'phone', 'dist/app.html');
+        await report(root, p, 'pass');
+        assert.equal((await assessOk(root)).decision, 'ready', 'the control: all four count before they are damaged');
+        editReceipt(root, a.id, (r) => delete r.contract_digest);
+        editReceipt(root, b.id, (r) => (r.qualifications = {}));
+        editReceipt(root, c.id, (r) => (r.reasons = 'because'));
+        editReceipt(root, p, (r) => (r.artifact.after.sha256 = 'x'));
+        const doc = await assessOk(root);
+        assert.deepEqual([...doc.invalid_receipts].sort(), [a.id, b.id, c.id, p].sort());
+        for (const id of ['a-ok', 'b-ok', 'c-ok', 'phone']) assert.equal(ob(doc, id).outcome, 'not_run', id);
+        assert.equal(doc.eligible, false);
+      },
+    ));
+
+  test('2.2: a finishing time is the runner\'s own form of a real moment, so order cannot be bent by its spelling', T, () =>
+    withBuild({ contract: contract({ checks: { flaky: proc(['checks/flaky.mjs', 'state/flaky.count']) } }) }, async (root) => {
+      const first = await runCheck(root, 'flaky', 1);
+      const second = await runCheck(root, 'flaky', 0);
+      assert.equal(ob(await assessOk(root), 'flaky-ok').receipt, second.id, 'the control: the newer pass is the one assessed');
+      // The same instant written without its milliseconds sorts after a later one, as text.
+      editReceipt(root, first.id, (r) => (r.finished = '2026-09-01T00:00:00.500Z'));
+      editReceipt(root, second.id, (r) => (r.finished = '2026-09-01T00:00:00Z'));
+      let doc = await assessOk(root);
+      assert.deepEqual(doc.invalid_receipts, [second.id], 'a time that is not in the runner\'s form is not a receipt\'s');
+      assert.equal(ob(doc, 'flaky-ok').outcome, 'fail');
+      editReceipt(root, first.id, (r) => (r.finished = '2026-02-30T00:00:00.000Z'));
+      doc = await assessOk(root);
+      assert.equal(doc.invalid_receipts.length, 2, 'the thirtieth of February is no moment');
+      assert.equal(doc.eligible, false);
+    }));
+
+  test('2.3, 2.14: an environment key is a plain name: one that is a path, or that the scrub would change, is refused', T, () => {
+    const key = rooted('lab', 'gpu');
+    const names = { path: key, host: hostname().length >= 3 ? hostname() : rooted('lab', 'x') };
+    const checks = Object.fromEntries(Object.keys(names).map((k) => [k, resultCheck(`specs/${k}.json`, { required_cases: ['a'] })]));
+    const files = Object.fromEntries(Object.entries(names).map(([k, name]) => [`specs/${k}.json`, spec(RESULT([{ id: 'a', outcome: 'pass' }], { environment: { [name]: 'yes' } }))]));
+    return withBuild({ contract: contract({ checks, obligations: { phone: observation() } }), files: { ...files, 'dist/app.html': '<html>a</html>\n' } }, async (root) => {
+      for (const k of Object.keys(names)) assert.equal((await runCheck(root, k, 1)).outcome, 'inconclusive', `a result whose environment key is ${k === 'path' ? 'a path' : 'the machine\'s name'}`);
+      expectError(await gcg(root, 'record', 'phone', '--artifact', 'dist/app.html', '--env', `${key}=yes`), 'a path as an --env key');
+      const c = contract({ obligations: { 'unit-ok': obligation('unit', { environment: { [key]: 'yes' } }) } });
+      await withBuild({ contract: c }, async (other) => expectError(await gcg(other, 'status'), 'a path as a required environment key'));
+    });
+  });
+
+  test('2.4, 2.7: a link to a file is read as the file; a link that leads nowhere is not a missing log', T, async (t) => {
+    const c = contract();
+    c.inputs.code = { include: ['package-lock.json', 'src/current.js', 'checks/**'] };
+    await withBuild({ contract: c, files: { 'linked/target.js': 'export const t = 1;\n' } }, async (root) => {
+      try {
+        symlinkSync(join(root, 'linked', 'target.js'), join(root, 'src', 'current.js'), 'file');
+      } catch (e) {
+        t.skip(`this account cannot make links here (${e.code})`);
+        return;
+      }
+      const r = await runCheck(root, 'unit', 0);
+      put(root, 'linked/target.js', 'export const t = 2;\n');
+      assert.equal(await applies(root, 'unit-ok'), 'stale', 'the linked file changed');
+      put(root, 'linked/target.js', 'export const t = 1;\n');
+      assert.equal(await applies(root, 'unit-ok'), 'current');
+      const log = join(runsDir(root), r.id, 'stdout.log');
+      unlinkSync(log);
+      symlinkSync(join(root, 'no-such-file'), log, 'file');
+      assert.equal(ob(await assessOk(root), 'unit-ok').integrity, 'failed');
+    });
+  });
+
+  test('2.8: a row shown as an example inside a code fence is not a requirement', T, () =>
+    withBuild({ files: { 'architecture.md': '# Design\n\nWrite rows like this:\n\n```\n| R1 | example only |\n```\n' } }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      const a = await assessOk(root);
+      assert.deepEqual(a.coverage.unknown, ['R1']);
+      assert.equal(a.eligible, false);
+    }));
+
+  test('2.9, 2.10: more forms of a path are scrubbed, and a plan\'s text is scrubbed in an assessment', T, () => {
+    const secret = rooted('opt', 'private', 'device');
+    const share = ['', '', 'fileserver', 'project', 'staff'].join('\\');
+    const note = [`file:${secret}`, `path:${secret}`, share, rooted('opt', 'Café', 'private')].join(' and ');
+    const files = {
+      'specs/p.json': spec(RESULT([{ id: 'only', outcome: 'pass', attempts: [{ outcome: 'pass', note }] }])),
+      'plans/T01-odd.md': plan('T01-odd', rooted('private', 'device', 'log')),
+    };
+    return withBuild({ contract: contract({ checks: { paths: resultCheck('specs/p.json', { required_cases: ['only'] }) } }), files }, async (root) => {
+      const raw = JSON.stringify(await runCheck(root, 'paths', 0));
+      for (const needle of ['private', 'fileserver']) assert.ok(!raw.includes(needle), `"${needle}" survived in the receipt: ${raw.match(/"note":"[^"]*"/)?.[0]}`);
+      const a = await assessOk(root);
+      assert.ok(!JSON.stringify(a).includes(rooted('private', 'device')), 'the plan\'s status reached the assessment unscrubbed');
+      assert.equal(a.eligible, false, 'a plan with an unknown status blocks');
+    });
+  });
+
+  test('2.12, 2.13, 2.18: a failure after a malformed case; a literal include on its own; "./" as the whole tree', T, async () => {
+    await withBuild(
+      { contract: contract({ checks: { mixed: resultCheck('specs/m.json', { required_cases: ['x'] }) } }), files: { 'specs/m.json': spec(RESULT([{ id: 'y', outcome: 'typo' }, { id: 'x', outcome: 'fail' }])) } },
+      async (root) => assert.equal((await runCheck(root, 'mixed', 1)).outcome, 'fail'),
+    );
+    const literal = contract();
+    literal.inputs.code = { include: ['package-lock.json', './src/a.js', 'checks/**'] };
+    await withBuild({ contract: literal }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      put(root, 'src/b.js', 'export const b = 5;\n');
+      assert.equal(await applies(root, 'unit-ok'), 'current', 'a file the literal does not name');
+      put(root, 'src/a.js', 'export const a = 5;\n');
+      assert.equal(await applies(root, 'unit-ok'), 'stale', 'the file the literal names');
+    });
+    const whole = contract();
+    whole.inputs.code = { include: ['./'] };
+    await withBuild({ contract: whole }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      put(root, 'docs/notes.md', '# changed\n');
+      assert.equal(await applies(root, 'unit-ok'), 'stale', '"./" names every file of the build');
+    });
+  });
+
+  test('2.14, 2.15: the scrub leaves keys alone and gives the same text when applied twice', T, () =>
+    withBuild({}, async (root) => {
+      const { makeScrubber } = await loadRunner(root);
+      assert.equal(typeof makeScrubber, 'function', 'the runner exports its scrubber for this test');
+      const home = rooted('people', 'someone');
+      for (const user of ['obs', 'blocks', 'user', 'path']) {
+        const scrub = makeScrubber(root, { home, host: 'examplehost', user });
+        const doc = { observed: { device: `the ${user} phone on examplehost` }, blocks: ['release'], note: `${home}/notes and <${user}>` };
+        const once = scrub.deep(doc);
+        assert.deepEqual(Object.keys(once), Object.keys(doc), `account "${user}": keys are not rewritten`);
+        assert.deepEqual(Object.keys(once.observed), ['device']);
+        assert.equal(once.observed.device, 'the <user> phone on <host>');
+        assert.deepEqual(scrub.deep(once), once, `account "${user}": a second scrub changes nothing`);
+      }
+    }));
+
+  test('2.19, 2.20, 2.21: folders are pruned by the rule that matches files, whatever their case or script', T, () => {
+    const c = contract();
+    c.inputs.code = { include: ['Σ/a.js', '**/*.txt', 'package-lock.json', 'checks/**'] };
+    return withBuild({ contract: c, files: { 'ς/a.js': 'export const s = 1;\n', '.GCG/RUNS/kept.txt': 'not an input\n' } }, async (root) => {
+      const { mayHold } = await loadRunner(root);
+      assert.equal(mayHold('modules/*/src/*.js', ['modules', 'pkg', 'docs']), false, 'a folder whose name the glob rules out is not opened');
+      assert.equal(mayHold('modules/*/src/*.js', ['modules', 'pkg', 'src']), true);
+      assert.equal(mayHold('modules/*/src/*.js', ['modules', 'pkg', 'src', 'deep']), false);
+      assert.equal(mayHold('a/**/x.js', ['a', 'b', 'c', 'd']), true);
+      assert.equal(mayHold('package-lock.json', ['src']), false);
+      await runCheck(root, 'unit', 0);
+      put(root, '.GCG/RUNS/kept.txt', 'changed\n');
+      assert.equal(await applies(root, 'unit-ok'), 'current', 'the run folder is never read, however its name is cased');
+      put(root, 'ς/a.js', 'export const s = 2;\n');
+      assert.equal(await applies(root, 'unit-ok'), 'stale', 'a folder that matches only when case is ignored the way the file rule ignores it');
+    });
+  });
+
+  test('2.22, 2.24: more globs that cannot be meant, and record options that belong to its other form, are refused', T, async () => {
+    const variants = {
+      'node_modules after a wildcard': (c) => c.inputs.code.include.push('**/node_modules/file'),
+      'a ".." hidden in braces': (c) => c.inputs.code.include.push('{..,src}/x'),
+    };
+    for (const [name, change] of Object.entries(variants)) {
+      const c = contract();
+      change(c);
+      await withBuild({ contract: c }, async (root) => expectError(await gcg(root, 'status'), name));
+    }
+    await withBuild({ contract: contract({ obligations: { phone: observation() } }), files: { 'dist/app.html': '<html>a</html>\n' } }, async (root) => {
+      expectError(await gcg(root, 'record', 'phone', '--artifact', 'dist/app.html', '--outcome', 'fail'), 'an outcome given at the handover');
+      assert.deepEqual(runIds(root), []);
+      const id = await handover(root, 'phone', 'dist/app.html');
+      expectError(await gcg(root, 'record', '--report', id, '--outcome', 'pass', '--by', 'operator', '--source', 'the log', '--artifact', 'dist/app.html'), 'an artifact given with the report');
+      expectError(await gcg(root, 'record', 'phone', '--report', id, '--outcome', 'pass', '--by', 'operator', '--source', 'the log'), 'an obligation given with the report');
+      assert.ok(!existsSync(join(runsDir(root), id, 'receipt.json')), 'none of the refused reports wrote a receipt');
+    });
+  });
+
+  test('2.23: a comparison file that was missing at the run and is missing now has not changed', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { file: artifactCheck('docs/release/app.html', { same_as: 'dist/app.html' }) }, obligations: { 'file-ok': obligation('file', { subject: 'artifact', artifact: 'docs/release/app.html' }) } }),
+        files: { 'docs/release/app.html': '<html>one</html>\n' },
+      },
+      async (root) => {
+        assert.equal((await runCheck(root, 'file', 1)).outcome, 'inconclusive');
+        const o = ob(await assessOk(root), 'file-ok');
+        assert.equal(o.applicability, 'current', JSON.stringify(o.reasons));
+        assert.equal(o.outcome, 'inconclusive');
+      },
+    ));
+
+  test('2.25: two reports for one handover at once: one is written, the other refused', T, () =>
+    withBuild({ contract: contract({ obligations: { phone: observation() } }), files: { 'dist/app.html': '<html>a</html>\n' } }, async (root) => {
+      const id = await handover(root, 'phone', 'dist/app.html');
+      const args = (outcome) => ['record', '--report', id, '--outcome', outcome, '--by', 'operator', '--source', 'the log'];
+      const [x, y] = await Promise.all([gcg(root, ...args('pass')), gcg(root, ...args('fail'))]);
+      assert.deepEqual([x.code, y.code].sort(), [0, 2], `${x.why}\n${y.why}`);
+      const written = receiptOnDisk(root, id);
+      assert.equal(written.outcome, x.code === 0 ? 'pass' : 'fail', 'the receipt on disk is the one that was accepted');
+      assert.deepEqual(readdirSync(join(runsDir(root), id)).filter((n) => n.endsWith('.tmp') || n.endsWith('.lock')), [], 'nothing half-written is left');
+    }));
+});
+
+// Review round 3 (Codex, gpt-6.2-astra, on round 2's fixes). The number is the finding's.
+describe('gcg-evidence: review round 3', { concurrency: 4 }, () => {
+  const HOST = hostname();
+  const hostUsable = HOST.length >= 3 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(HOST);
+  const rooted = (...segs) => ['', ...segs].join('/');
+  const loadRunner = (root) => import(pathToFileURL(join(root, 'scripts', 'gcg-evidence.mjs')).href);
+  const editReceipt = (root, id, change) => {
+    const file = join(runsDir(root), id, 'receipt.json');
+    const r = JSON.parse(readFileSync(file, 'utf8'));
+    change(r);
+    writeFileSync(file, JSON.stringify(r, null, 2));
+  };
+  const link = (t, target, path, type) => {
+    try {
+      symlinkSync(target, path, type);
+      return true;
+    } catch (e) {
+      t.skip(`this account cannot make links here (${e.code})`);
+      return false;
+    }
+  };
+
+  test('3.1: a requested or required environment key that names the machine is refused', { ...T, skip: !hostUsable }, async () => {
+    const asked = contract();
+    asked.checks.unit.requested = { [HOST]: 'x' };
+    await withBuild({ contract: asked }, async (root) => expectError(await gcg(root, 'status'), 'under requested'));
+    const required = contract({ obligations: { 'unit-ok': obligation('unit', { environment: { [HOST]: 'x' } }) } });
+    await withBuild({ contract: required }, async (root) => expectError(await gcg(root, 'status'), 'under an obligation\'s environment'));
+  });
+
+  test('3.2, 3.6: a requirement row is a data row outside every fence, whatever the fence\'s length', T, async () => {
+    const fenced = '# Design\n\n~~~\nan example\n~~~~\n\n~~~\n| R1 | example only |\n~~~\n';
+    await withBuild({ files: { 'architecture.md': fenced } }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      const a = await assessOk(root);
+      assert.deepEqual(a.coverage.unknown, ['R1'], 'a row inside the second fence');
+      assert.equal(a.eligible, false);
+    });
+    const header = '# Design\n\n| R1 | Description |\n|---|---|\n| R2 | a real requirement |\n\n````\n| R9 | in a long fence |\n````\n\n| Id | Text |\n|---|---|\n| R3 | after a fence |\n';
+    await withBuild({ files: { 'architecture.md': header } }, async (root) => {
+      const a = await assessOk(root);
+      assert.deepEqual(a.coverage.unknown, ['R1'], 'a header row is not an id');
+      assert.deepEqual(a.coverage.manual, ['R2', 'R3'], 'rows before and after a fence are read');
+    });
+  });
+
+  test('3.3: an option with no value does not take the next option for one', T, () =>
+    withBuild({ contract: contract({ obligations: { phone: observation() } }), files: { 'dist/app.html': '<html>a</html>\n' } }, async (root) => {
+      const id = await handover(root, 'phone', 'dist/app.html');
+      // --source is followed by another option, not by its value.
+      expectError(await gcg(root, 'record', '--report', id, '--outcome', 'pass', '--by', 'Ada', '--source', '--json'), 'a report with --source and no value');
+      assert.ok(!existsSync(join(runsDir(root), id, 'receipt.json')), 'nothing was written');
+    }));
+
+  test('3.5, 3.8, 3.15: each thing a receipt of its kind must hold is checked on its own', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { a: passCheck(), b: passCheck(), c: passCheck({ subject: 'artifact', artifact: 'dist/app.html' }) },
+          obligations: { 'a-ok': obligation('a'), 'b-ok': obligation('b'), 'c-ok': obligation('c', { subject: 'artifact', artifact: 'dist/app.html' }), phone: observation() },
+        }),
+        files: { 'dist/app.html': '<html>a</html>\n' },
+      },
+      async (root) => {
+        const a = await runCheck(root, 'a', 0);
+        const b = await runCheck(root, 'b', 0);
+        const c = await runCheck(root, 'c', 0);
+        const p = await handover(root, 'phone', 'dist/app.html');
+        await report(root, p, 'pass');
+        assert.equal((await assessOk(root)).decision, 'ready', 'the control');
+        editReceipt(root, a.id, (r) => delete r.definition_digest);
+        editReceipt(root, b.id, (r) => delete r.inputs.code.before);
+        editReceipt(root, c.id, (r) => (r.artifact.path = { toString: 'app' }));
+        editReceipt(root, p, (r) => delete r.observation.by);
+        put(root, 'dist/app.html', '<html>b</html>\n');
+        const doc = await assessOk(root);
+        assert.deepEqual([...doc.invalid_receipts].sort(), [a.id, b.id, c.id, p].sort());
+        assert.equal(doc.eligible, false);
+      },
+    ));
+
+  test('3.7: an open item\'s optional fields are text', T, () => {
+    const items = { schema: 'gcg-open-items/1', items: [{ id: 'OI-1', obligation: null, question: 'q', evidence: 'e', resolves_by: 'r', owner: 'operator', blocks: [], state: 'open', ref: { [rooted('private', 'lab', 'report')]: 'notes' } }] };
+    return withBuild({ files: { '.gcg/open-items.json': JSON.stringify(items) } }, async (root) => expectError(await gcg(root, 'status'), 'ref as an object'));
+  });
+
+  test('3.9: a lock left beside a receipt refuses the next writer, and says why', T, () =>
+    withBuild({ contract: contract({ obligations: { phone: observation() } }), files: { 'dist/app.html': '<html>a</html>\n' } }, async (root) => {
+      const id = await handover(root, 'phone', 'dist/app.html');
+      const lock = join(runsDir(root), id, 'receipt.json.lock');
+      writeFileSync(lock, '');
+      const args = ['record', '--report', id, '--outcome', 'pass', '--by', 'operator', '--source', 'the log'];
+      const refused = await gcg(root, ...args);
+      expectError(refused, 'a report while the lock is held');
+      assert.match(refused.json.error, /lock/);
+      assert.ok(!existsSync(join(runsDir(root), id, 'receipt.json')));
+      unlinkSync(lock);
+      assert.equal((await gcg(root, ...args)).code, 0, 'with the lock gone the report is written');
+    }));
+
+  test('3.10, 3.12, 3.16: links: a file link into a never-read folder is refused; an excluded folder link and a dead link among the runs stop nothing', T, async (t) => {
+    const into = contract();
+    into.inputs.code = { include: ['alias.js', 'package-lock.json', 'checks/**'] };
+    await withBuild({ contract: into, files: { 'node_modules/vendor/tool.js': '// vendored\n' } }, async (root) => {
+      if (!link(t, join(root, 'node_modules', 'vendor', 'tool.js'), join(root, 'alias.js'), 'file')) return;
+      expectError(await gcg(root, 'run', 'unit'), 'a link into node_modules');
+    });
+    const excluded = contract();
+    excluded.inputs.code = { include: ['**'], exclude: ['vendor/**', '.gcg/**'] };
+    await withBuild({ contract: excluded, files: { 'elsewhere/lib.js': '// a library\n' } }, async (root) => {
+      if (!link(t, join(root, 'elsewhere'), join(root, 'vendor'), 'junction')) return;
+      await runCheck(root, 'unit', 0);
+      if (!link(t, join(root, 'no-such-folder'), join(runsDir(root), 'archive'), 'junction')) return;
+      const a = await assessOk(root);
+      assert.equal(ob(a, 'unit-ok').outcome, 'pass', 'the receipt beside the dead link still counts');
+      assert.ok(a.invalid_receipts.includes('archive'));
+    });
+  });
+
+  test('3.13, 3.19, 3.20: pruning with "**" inside a name; the scrub\'s own tokens; a name inside a path', T, () =>
+    withBuild({}, async (root) => {
+      const { mayHold, makeScrubber } = await loadRunner(root);
+      assert.equal(mayHold('source**/*.js', ['vendor']), false);
+      assert.equal(mayHold('source**/*.js', ['source']), true);
+      assert.equal(mayHold('source**/*.js', ['sourcey', 'deep']), true);
+      assert.equal(mayHold('a**b/*.js', ['a', 'x']), true, 'the "**" may still cross into deeper folders');
+      const home = rooted('people', 'someone');
+      const asRoot = makeScrubber(root, { home, host: 'examplehost', user: 'root' });
+      assert.equal(asRoot.text(root), '<root>', 'an account named like a token does not rewrite the token just written');
+      assert.equal(asRoot.text(`${home} and root`), '<home> and <user>');
+      const asBob = makeScrubber(root, { home, host: 'examplehost', user: 'bob' });
+      assert.equal(asBob.text(`see ${rooted('var', 'bob', 'private', 'file')} for bob`), 'see <path> for <user>', 'a name inside a path goes with the path');
+    }));
+
+  test('3.14: a report names its handover by its exact id', T, () =>
+    withBuild({ contract: contract({ obligations: { phone: observation() } }), files: { 'dist/app.html': '<html>a</html>\n' } }, async (root) => {
+      const id = await handover(root, 'phone', 'dist/app.html');
+      const lower = id.toLowerCase();
+      assert.notEqual(lower, id, 'a run id has capitals in its time');
+      expectError(await gcg(root, 'record', '--report', lower, '--outcome', 'pass', '--by', 'operator', '--source', 'the log'), 'the id in another case');
+      assert.ok(!existsSync(join(runsDir(root), id, 'receipt.json')), 'the handover is not used up');
+      const rec = await report(root, id, 'pass');
+      assert.equal(rec.id, id);
+      assert.deepEqual((await assessOk(root)).invalid_receipts, []);
+    }));
+
+  test('3.17: a failure reported without a case id is still a failure', T, () =>
+    withBuild(
+      { contract: contract({ checks: { anon: resultCheck('specs/anon.json', { required_cases: ['x'] }) } }), files: { 'specs/anon.json': spec(RESULT([{ outcome: 'fail' }])) } },
+      async (root) => assert.equal((await runCheck(root, 'anon', 1)).outcome, 'fail'),
+    ));
+});
+
+// Review round 4 (Codex, gpt-6.2-astra, on round 3's fixes). The number is the finding's.
+describe('gcg-evidence: review round 4', { concurrency: 4 }, () => {
+  const HOST = hostname();
+  const hostUsable = HOST.length >= 3 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(HOST);
+  const rooted = (...segs) => ['', ...segs].join('/');
+  const applies = async (root, id) => ob(await assessOk(root), id).applicability;
+  const loadRunner = (root) => import(pathToFileURL(join(root, 'scripts', 'gcg-evidence.mjs')).href);
+  const link = (t, target, path, type) => {
+    try {
+      symlinkSync(target, path, type);
+      return true;
+    } catch (e) {
+      t.skip(`this account cannot make links here (${e.code})`);
+      return false;
+    }
+  };
+
+  test('4.1: a folder reached through a link is read like any other, so includes and excludes mean what they say', T, async (t) => {
+    const c = contract();
+    c.inputs.code = { include: ['package-lock.json', 'vendor/**/*.js', 'checks/**'], exclude: ['vendor/*'] };
+    await withBuild({ contract: c, files: { 'elsewhere/deep/a.js': '// one\n', 'elsewhere/top.js': '// excluded by vendor/*\n' } }, async (root) => {
+      if (!link(t, join(root, 'elsewhere'), join(root, 'vendor'), 'junction')) return;
+      if (!link(t, join(root, 'elsewhere'), join(root, 'elsewhere', 'deep', 'loop'), 'junction')) return;
+      await runCheck(root, 'unit', 0);
+      put(root, 'elsewhere/top.js', '// changed\n');
+      assert.equal(await applies(root, 'unit-ok'), 'current', 'a file the exclude rules out');
+      put(root, 'elsewhere/deep/a.js', '// two\n');
+      assert.equal(await applies(root, 'unit-ok'), 'stale', 'a file two folders below the link');
+    });
+  });
+
+  test('4.2, 4.4, 4.10: a requirement id is a data row of a real table: header, delimiter, rows', T, async () => {
+    const cases = {
+      'a lone row with no table around it': ['| R1 | removed requirement |\n', ['R1'], []],
+      'a row inside a fence that follows an indented code line': ['    ~~~\n\n~~~\n| R1 | example |\n~~~\n', ['R1'], []],
+      'a header above a short delimiter, and a data row followed by a row that starts with dashes': ['| R1 | Description |\n|-|-|\n| R2 | real |\n| --- retired | note |\n', ['R1'], ['R2']],
+      'a table with an indented, aligned delimiter': ['Text.\n\n | Id | What |\n | :--- | ---: |\n | R1 | real |\n | R3 | real |\n', [], ['R3']],
+    };
+    for (const [name, [text, unknown, manual]] of Object.entries(cases)) {
+      await withBuild({ files: { 'architecture.md': `# Design\n\n${text}` } }, async (root) => {
+        const a = await assessOk(root);
+        assert.deepEqual(a.coverage.unknown, unknown, `${name}: unknown`);
+        assert.deepEqual(a.coverage.manual, manual, `${name}: manual`);
+      });
+    }
+  });
+
+  test('4.3, 4.5, 4.6: a report needs words for who and where, its handover\'s own id, and a handover with plain keys', T, async () => {
+    const build = { contract: contract({ obligations: { phone: observation() } }), files: { 'dist/app.html': '<html>a</html>\n' } };
+    const reportArgs = (id, source = 'the log') => ['record', '--report', id, '--outcome', 'pass', '--by', 'operator', '--source', source];
+    await withBuild(build, async (root) => {
+      const id = await handover(root, 'phone', 'dist/app.html');
+      expectError(await gcg(root, ...reportArgs(id, ' ')), 'a source that is only a space');
+      renameSync(join(runsDir(root), id), join(runsDir(root), 'archive'));
+      expectError(await gcg(root, ...reportArgs('archive')), 'a handover found under another folder name');
+      assert.ok(!existsSync(join(runsDir(root), 'archive', 'receipt.json')));
+    });
+    if (!hostUsable) return;
+    await withBuild(build, async (root) => {
+      const id = await handover(root, 'phone', 'dist/app.html');
+      const file = join(runsDir(root), id, 'handover.json');
+      const h = JSON.parse(readFileSync(file, 'utf8'));
+      h.environment.reported[HOST] = 'yes';
+      writeFileSync(file, JSON.stringify(h));
+      expectError(await gcg(root, ...reportArgs(id)), 'a handover whose environment key names the machine');
+    });
+  });
+
+  test('4.7, 4.8: a name from the run folder is scrubbed in an assessment; a fingerprint without its file count is not one', T, async (t) => {
+    await withBuild({}, async (root) => {
+      const r = await runCheck(root, 'unit', 0);
+      const file = join(runsDir(root), r.id, 'receipt.json');
+      const doc = JSON.parse(readFileSync(file, 'utf8'));
+      delete doc.inputs.code.before.files;
+      writeFileSync(file, JSON.stringify(doc));
+      assert.deepEqual((await assessOk(root)).invalid_receipts, [r.id]);
+      if (!hostUsable) return;
+      if (!link(t, join(root, 'no-such-folder'), join(runsDir(root), HOST), 'junction')) return;
+      const a = await assessOk(root);
+      assert.ok(!JSON.stringify(a).toLowerCase().includes(HOST.toLowerCase()), 'the machine\'s name, taken from a folder name, reached the assessment');
+      assert.equal(a.invalid_receipts.length, 2);
+    });
+  });
+
+  test('4.9, 4.13, 4.18: the scrub is the same the second time, survives letters that match only when case is ignored, and takes a share written with slashes', T, () =>
+    withBuild({}, async (root) => {
+      const { makeScrubber } = await loadRunner(root);
+      const home = rooted('people', 'someone');
+      const bob = makeScrubber(root, { home, host: 'examplehost', user: 'bob' });
+      const glued = ['bob', 'Q', ':', '\\', 'private', '\\', 'file'].join('');
+      const once = bob.text(glued);
+      assert.ok(!once.includes('private'), `a path glued to a name: ${once}`);
+      assert.equal(bob.text(once), once, 'the second scrub changes nothing');
+      const sigma = makeScrubber(root, { home, host: 'examplehost', user: 'abσ' });
+      assert.equal(sigma.text('the account abς ran it'), 'the account <user> ran it');
+      const share = ['', '', 'server', 'share', 'file'].join('/');
+      assert.equal(bob.text(`copied from ${share} and https://example.org/a/b`), 'copied from <path> and https://example.org/a/b', 'a share goes; a web address stays');
+    }));
+
+  test('4.11: a file called .git is git\'s own and never read; a file called node_modules is just a file', T, () => {
+    const c = contract();
+    c.inputs.code = { include: ['*', 'checks/**'] };
+    return withBuild({ contract: c, files: { '.git': 'gitdir: elsewhere\n', node_modules: 'an odd file name\n' } }, async (root) => {
+      await runCheck(root, 'unit', 0);
+      put(root, '.git', 'gitdir: moved\n');
+      assert.equal(await applies(root, 'unit-ok'), 'current');
+      put(root, 'node_modules', 'changed\n');
+      assert.equal(await applies(root, 'unit-ok'), 'stale');
+    });
+  });
 });
 
 describe("gcg-evidence: the staged files meet the skill's bundled-file rules", () => {

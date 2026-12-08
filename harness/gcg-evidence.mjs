@@ -20,7 +20,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +38,7 @@ const ADAPTERS = ['process', 'result', 'artifact'];
 const SUBJECTS = ['source', 'harness', 'artifact'];
 const OUTCOMES = ['pass', 'fail', 'inconclusive'];
 const NEVER_READ = ['.git', 'node_modules'];
+const MAX_TIMEOUT_S = 2147483; // setTimeout takes a 32-bit count of milliseconds
 
 /** A fault in what the runner was given: exit 2, never an outcome. */
 export class ConfigError extends Error {}
@@ -64,9 +65,32 @@ function hashFile(file) {
 }
 
 function writeJsonAtomic(file, value) {
-  const tmp = `${file}.tmp`;
+  const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
   renameSync(tmp, file);
+}
+
+/** Writes a file that must not exist yet: whole or not at all, and never over another writer's. */
+function writeJsonNew(file, value, what) {
+  // A lock file made exclusively is the one thing every file system refuses to make twice. Under
+  // it: look, write a temporary file, rename it into place.
+  const lock = `${file}.lock`;
+  let held;
+  try {
+    held = openSync(lock, 'wx');
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new ConfigError(`${what} is being written by another process, or one that stopped left its lock beside it`);
+    throw error;
+  }
+  try {
+    if (existsSync(file)) throw new ConfigError(`${what} is already written; it is not rewritten`);
+    const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+    writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
+    renameSync(tmp, file);
+  } finally {
+    closeSync(held);
+    unlinkSync(lock);
+  }
 }
 
 function readJson(file) {
@@ -127,8 +151,14 @@ export function validateContract(c) {
   for (const name of ids(inputs, 'contract.inputs')) {
     const where = `contract.inputs.${name}`;
     onlyKeys(inputs[name], ['include', 'exclude'], where);
-    for (const g of strings(inputs[name].include, `${where}.include`, { nonEmpty: true })) relPath(g, `${where}.include`);
-    for (const g of strings(inputs[name].exclude ?? [], `${where}.exclude`)) relPath(g, `${where}.exclude`);
+    // Each alternative of a brace is a path of its own: "{..,src}/x" must not hide a "..".
+    for (const g of strings(inputs[name].include, `${where}.include`, { nonEmpty: true })) {
+      for (const one of expandBraces(g)) relPath(one, `${where}.include`);
+      if (expandBraces(g).some(entersNeverRead)) throw new ConfigError(`${where}.include: "${g}" points into a folder that is never read (.git, node_modules, .gcg/runs, .gcg/assessments)`);
+    }
+    for (const g of strings(inputs[name].exclude ?? [], `${where}.exclude`)) {
+      for (const one of expandBraces(g)) relPath(one, `${where}.exclude`);
+    }
   }
   if (c.checks === undefined) throw new ConfigError('contract: "checks" is missing');
   for (const id of ids(c.checks, 'contract.checks')) validateCheck(c.checks[id], `contract.checks.${id}`, inputs);
@@ -153,7 +183,7 @@ function validateCheck(check, where, inputs) {
   if (check.subject === 'artifact') relPath(check.artifact, `${where}.artifact`);
   else if (check.artifact !== undefined) throw new ConfigError(`${where}.artifact: only a check whose subject is "artifact" names one`);
   if (check.builds_artifact !== undefined && typeof check.builds_artifact !== 'boolean') throw new ConfigError(`${where}.builds_artifact: must be true or false`);
-  if (check.requested !== undefined) stringMap(check.requested, `${where}.requested`);
+  if (check.requested !== undefined) plainKeys(stringMap(check.requested, `${where}.requested`), `${where}.requested`);
   const sets = strings(check.inputs ?? [], `${where}.inputs`);
   for (const name of sets) {
     if (!Object.hasOwn(inputs, name)) throw new ConfigError(`${where}.inputs: no input set "${name}"`);
@@ -170,8 +200,11 @@ function validateCheck(check, where, inputs) {
     return;
   }
   strings(check.run, `${where}.run`, { nonEmpty: true });
+  // The executable is a bare name found on the path, or a file of the build: never a rooted path.
+  if (/[\\/:]/.test(check.run[0])) relPath(check.run[0], `${where}.run`);
   if (check.cwd !== undefined) relPath(check.cwd, `${where}.cwd`);
   if (!(typeof check.timeout_s === 'number' && check.timeout_s > 0)) throw new ConfigError(`${where}.timeout_s: must be a number above 0`);
+  if (check.timeout_s > MAX_TIMEOUT_S) throw new ConfigError(`${where}.timeout_s: at most ${MAX_TIMEOUT_S} (a longer wait does not fit a timer)`);
   if (sets.length === 0) throw new ConfigError(`${where}.inputs: a check that runs a command names at least one input set`);
   if (check.adapter === 'process') onlyKeys(policy, [], `${where}.policy`);
   else {
@@ -190,9 +223,18 @@ function validateObligation(ob, where, checks) {
     if (typeof ob.check !== 'string' || !Object.hasOwn(checks, ob.check)) throw new ConfigError(`${where}.check: no check "${ob.check}"`);
   } else if (ob.evidence === 'observation') {
     if (ob.check !== undefined) throw new ConfigError(`${where}.check: an observation names no check`);
+    if (ob.subject !== 'artifact') throw new ConfigError(`${where}.subject: an observation is about a file that was handed over, so the subject is "artifact"`);
   } else throw new ConfigError(`${where}.evidence: must be "check" or "observation"`);
   if (ob.artifact !== undefined) relPath(ob.artifact, `${where}.artifact`);
-  if (ob.environment !== undefined) stringMap(ob.environment, `${where}.environment`);
+  if (ob.environment !== undefined) plainKeys(stringMap(ob.environment, `${where}.environment`), `${where}.environment`);
+}
+
+/** An environment key is a plain name, like an id: never a path, never free text. */
+function plainKeys(map, where) {
+  for (const key of Object.keys(map)) {
+    if (!ID.test(key)) throw new ConfigError(`${where}: the key "${key}" must be a plain name (letters, digits, ".", "_", "-")`);
+  }
+  return map;
 }
 
 function loadContract(root) {
@@ -205,7 +247,17 @@ function loadContract(root) {
   } catch (error) {
     throw new ConfigError(`.gcg/contract.json is not JSON: ${error.message}`);
   }
-  return { contract: validateContract(contract), digest: sha256(bytes) };
+  validateContract(contract);
+  // A key is written as it is, never scrubbed, so one that names this machine is refused here,
+  // where the root is known, as it is in a result file and after --env.
+  const scrub = makeScrubber(root);
+  const maps = [...Object.entries(contract.checks).map(([id, c]) => [`contract.checks.${id}.requested`, c.requested]), ...Object.entries(contract.obligations).map(([id, o]) => [`contract.obligations.${id}.environment`, o.environment])];
+  for (const [where, map] of maps) {
+    for (const key of Object.keys(map ?? {})) {
+      if (scrub.text(key) !== key) throw new ConfigError(`${where}: a key holds something private (the machine's or the account's name); use a plain name`);
+    }
+  }
+  return { contract, digest: sha256(bytes) };
 }
 
 function loadOpenItems(root, contract) {
@@ -233,6 +285,9 @@ function loadOpenItems(root, contract) {
     if (!['operator', 'orchestrator'].includes(item.owner)) throw new ConfigError(`${where}.owner: must be "operator" or "orchestrator"`);
     strings(item.blocks, `${where}.blocks`);
     if (!['open', 'resolved', 'deferred'].includes(item.state)) throw new ConfigError(`${where}.state: must be open, resolved or deferred`);
+    for (const key of ['resolution', 'destination', 'ref']) {
+      if (item[key] !== undefined && typeof item[key] !== 'string') throw new ConfigError(`${where}.${key}: must be text`);
+    }
     if (item.state === 'resolved' && !item.resolution) throw new ConfigError(`${where}: a resolved item says how, under "resolution"`);
     if (item.state === 'deferred' && !item.destination) throw new ConfigError(`${where}: a deferred item says where to, under "destination"`);
   }
@@ -241,57 +296,111 @@ function loadOpenItems(root, contract) {
 
 // ---------------------------------------------------------------- fingerprints
 
-const normalGlob = (g) => (g.endsWith('/') ? `${g}**` : g);
+/** A glob as it is matched: "./" and "/./" dropped, "folder/" read as "folder/**". */
+const normalGlob = (glob) => {
+  const g = glob.split('/').filter((s) => s !== '.').join('/');
+  if (g === '') return '**'; // "./" is the whole build
+  return g.endsWith('/') ? `${g}**` : g;
+};
 const hasWildcard = (s) => /[*?]/.test(s);
+const neverReadPath = (path) => ['.gcg/runs', '.gcg/assessments'].includes(path.toLowerCase());
 
-/** Whether a folder (as lower-case segments) could hold a file that the glob matches. */
-function mayHold(glob, folder) {
-  const segs = glob.toLowerCase().split('/');
-  let fixed = 0;
-  while (fixed < segs.length - 1 && !hasWildcard(segs[fixed])) fixed++;
-  for (let i = 0; i < Math.min(fixed, folder.length); i++) {
-    if (segs[i] !== folder[i]) return false;
+/** Whether a glob names, without a wildcard, a folder that is never read. */
+function entersNeverRead(glob) {
+  const segs = normalGlob(glob).toLowerCase().split('/');
+  if (segs.some((s) => NEVER_READ.includes(s))) return true;
+  return neverReadPath(segs.slice(0, 2).join('/'));
+}
+
+/**
+ * Whether a folder (its path as segments) could hold a file that the glob matches. Each segment
+ * is tested with the rule that matches files, so the two cannot disagree about case or script.
+ */
+export function mayHold(glob, folder) {
+  const segs = glob.split('/');
+  for (let i = 0; i < folder.length; i++) {
+    if (i < segs.length && segs[i].includes('**')) {
+      // "**" crosses folders, so anything below can match, provided this folder's name starts
+      // the way the segment does before its "**" ("source**" rules out "vendor").
+      const before = segs[i].slice(0, segs[i].indexOf('**'));
+      return before === '' || globToRegExp(`${before}*`).test(folder[i]);
+    }
+    if (i >= segs.length - 1) return false; // the glob has no folder this deep
+    if (!globToRegExp(segs[i]).test(folder[i])) return false;
   }
-  if (folder.length <= fixed) return true;
-  return glob.includes('**') || folder.length <= segs.length - 1;
+  return true;
 }
 
 /** Every file under root that the input set names, from the disk, sorted. */
 export function inputFiles(root, set) {
+  // A path with no wildcard goes the same way as any glob: found by walking, matched without
+  // regard to case, so the answer does not depend on how the disk treats case.
   const include = set.include.flatMap(expandBraces).map(normalGlob);
+  const includeRe = include.map(globToRegExp);
   const exclude = (set.exclude ?? []).flatMap(expandBraces).map(normalGlob).map(globToRegExp);
-  const wild = include.filter(hasWildcard);
-  const wildRe = wild.map(globToRegExp);
-  const found = new Set();
-  const keep = (path) => {
-    if (!exclude.some((re) => re.test(path))) found.add(path);
+  const flat = (p) => realpathSync(p).replaceAll('\\', '/').toLowerCase().replace(/\/+$/, '');
+  const base = flat(root);
+  /** Whether a real path lies in a folder of this build that is never read. */
+  const realNeverRead = (real) => {
+    if (real !== base && !real.startsWith(`${base}/`)) return false;
+    const inside = real.slice(base.length + 1).split('/');
+    return inside.includes('.git') || inside.slice(0, -1).includes('node_modules') || neverReadPath(inside.slice(0, 2).join('/'));
   };
-  for (const plain of include.filter((g) => !hasWildcard(g))) {
-    if (hashFile(join(root, plain))) keep(plain);
-  }
-  const walk = (rel, segs) => {
+  const found = [];
+  // `trail` holds the real path of every folder between the root and here, so that a link back
+  // to one of them is seen and not walked round again.
+  const walk = (rel, segs, trail) => {
     let entries;
     try {
       entries = readdirSync(rel ? join(root, rel) : root, { withFileTypes: true });
-    } catch {
-      return;
+    } catch (error) {
+      throw new ConfigError(`cannot read the folder ${rel || '.'} (${error.code ?? error.message}): its files cannot be fingerprinted`);
     }
     for (const entry of entries) {
       const path = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) {
-        if (NEVER_READ.includes(entry.name) || path === '.gcg/runs' || path === '.gcg/assessments') continue;
-        const next = [...segs, entry.name.toLowerCase()];
-        if (wild.some((g) => mayHold(g, next))) walk(path, next);
-      } else if (entry.isFile() && wildRe.some((re) => re.test(path))) keep(path);
+      const lower = entry.name.toLowerCase();
+      const next = [...segs, entry.name];
+      const named = includeRe.some((re) => re.test(path)) && !exclude.some((re) => re.test(path));
+      const below = include.some((g) => mayHold(g, next));
+      // A link is read as what it leads to: a file as that file, a folder as that folder, so
+      // that includes and excludes mean for its contents what they mean anywhere else.
+      let kind = entry.isDirectory() ? 'folder' : entry.isFile() ? 'file' : 'other';
+      let real = null;
+      if (entry.isSymbolicLink()) {
+        try {
+          kind = statSync(join(root, path)).isDirectory() ? 'folder' : 'file';
+          real = flat(join(root, path));
+        } catch (error) {
+          if (named || below) throw new ConfigError(`cannot read the input ${path}: it is a link that cannot be followed (${error.code ?? error.message})`);
+          continue;
+        }
+      }
+      // Git's own (a folder, or the one-line file a linked worktree has) is never read. Nor is a
+      // node_modules folder, nor the build's own run and assessment folders.
+      if (lower === '.git' || (kind === 'folder' && lower === 'node_modules') || neverReadPath(path)) continue;
+      if (real && realNeverRead(real)) {
+        if (kind === 'file' && named) throw new ConfigError(`${path} is a link to a file in a folder that is never read`);
+        continue;
+      }
+      if (kind === 'folder') {
+        if (!below) continue;
+        const here = real ?? flat(join(root, path));
+        if (trail.includes(here)) continue; // a link back to a folder already on the way
+        walk(path, next, [...trail, here]);
+      } else if (kind === 'file' && named) found.push(path);
     }
   };
-  if (wild.length) walk('', []);
-  return [...found].sort();
+  walk('', [], [base]);
+  return found.sort();
 }
 
 /** The manifest (one "path<TAB>sha256" line per file) and its digest. */
 export function fingerprint(root, set) {
-  const lines = inputFiles(root, set).map((path) => `${path}\t${hashFile(join(root, path))?.sha256 ?? 'unreadable'}`);
+  const lines = inputFiles(root, set).map((path) => {
+    const file = hashFile(join(root, path));
+    if (!file) throw new ConfigError(`cannot read the input ${path}: a file that cannot be read cannot be fingerprinted`);
+    return `${path}\t${file.sha256}`;
+  });
   return { digest: sha256(lines.join('\n') + '\n'), files: lines.length, manifest: lines };
 }
 
@@ -324,52 +433,99 @@ function manifestDiff(before, after) {
 
 // ---------------------------------------------------------------- scrubbing
 
-/** Replaces the build root, the home folder, the machine's name and the account's name. */
-function makeScrubber(root) {
-  const pairs = [];
-  const add = (text, token, min) => {
-    if (typeof text === 'string' && text.length >= min) pairs.push([text, token]);
-  };
-  const slashes = (p) => [...new Set([p, p.replaceAll('\\', '/'), p.replaceAll('/', '\\')])];
-  for (const p of slashes(resolve(root))) add(p, '<root>', 2);
-  for (const p of slashes(homedir())) add(p, '<home>', 2);
-  add(hostname(), '<host>', 3);
+/** The names this machine would give away: its home folder, its own name, the account's. */
+function machineNames() {
+  let user = '';
   try {
-    add(userInfo().username, '<user>', 3);
+    user = userInfo().username;
   } catch {
     // no account name to be had: nothing to replace
   }
-  pairs.sort((x, y) => y[0].length - x[0].length);
-  // Then anything that has the form of an absolute path, wherever it points: a drive letter and a
-  // slash, or a rooted path of two segments or more. By form only, so it can take a harmless
-  // string too; the unscrubbed text stays in the run folder's logs.
-  const drivePath = new RegExp('\\b[A-Za-z]:' + '[\\\\/]' + '[^\\s"\'<>|]*', 'g');
-  const rootedPath = /(?<![\w:/.<>@-])\/[\w.@+-]+\/[\w.@+-]+(?:\/[\w.@+-]*)*/g;
+  return { home: homedir(), host: hostname(), user };
+}
+
+const SCRUB_TOKEN = /(<(?:root|home|host|user|path)>)/;
+
+/**
+ * Replaces the build root, the home folder, the machine's name and the account's name, and
+ * anything else that has the form of an absolute path. Values only: a key is a name the schema
+ * or a check chose, and rewriting one would break whatever reads it. Applying it twice gives the
+ * same text as applying it once. `names` is a parameter so that a test can stand in for a machine.
+ */
+export function makeScrubber(root, names = machineNames()) {
   let count = 0;
-  const swap = (s, re, token) =>
+  /** One pass that replaces any of the given texts, longest first, so no token is rescanned. */
+  const replacer = (pairs) => {
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const list = pairs
+      .filter(([plain, , min]) => typeof plain === 'string' && plain.length >= min)
+      .sort((x, y) => y[0].length - x[0].length)
+      .map(([plain, token, min]) => [plain, token, min, new RegExp(`^(?:${esc(plain)})$`, 'i')]);
+    if (list.length === 0) return (s) => s;
+    const re = new RegExp(list.map(([plain]) => esc(plain)).join('|'), 'gi');
+    return (s) =>
+      s.replace(re, (found) => {
+        count++;
+        // Found by the same case-blind rule that matched it; lower-casing both does not always agree.
+        return list.find(([, , , one]) => one.test(found))?.[1] ?? list[0][1];
+      });
+  };
+  const slashes = (p) => [...new Set([p, p.replaceAll('\\', '/'), p.replaceAll('/', '\\')])];
+  const folders = replacer([...slashes(resolve(root)).map((p) => [p, '<root>', 2]), ...slashes(names.home ?? '').map((p) => [p, '<home>', 2])]);
+  const people = replacer([
+    [names.host, '<host>', 3],
+    [names.user, '<user>', 3],
+  ]);
+  // The forms of an absolute path, wherever it points: a drive letter and a slash; a file: URL; a
+  // network share; a rooted path of two segments or more. By form only, so each can take a
+  // harmless string too; the unscrubbed text stays in the run folder's logs.
+  const forms = [
+    new RegExp('\\b[A-Za-z]:' + '[\\\\/]' + '[^\\s"\'<>|]*', 'g'),
+    new RegExp('file:' + '[^\\s"\'<>|]*', 'gi'),
+    new RegExp('\\\\\\\\' + '[^\\s"\'<>|]+', 'g'),
+    /(?<![:/\p{L}\p{N}_.<>@-])\/\/[^\s"'<>|/][^\s"'<>|]*/gu,
+    /(?<![\p{L}\p{M}\p{N}_/.<>@-])\/[\p{L}\p{M}\p{N}_.@+-]+\/[\p{L}\p{M}\p{N}_.@+-]+(?:\/[\p{L}\p{M}\p{N}_.@+-]*)*/gu,
+  ];
+  const asPath = (s, re) =>
     s.replace(re, (found) => {
       count++;
       // Punctuation that ends a sentence, not a path, stays where it was.
-      return token + (token === '<path>' ? /[,.;:)\]]*$/.exec(found)[0] : '');
+      return '<path>' + /[,.;:)\]]*$/.exec(found)[0];
     });
-  const text = (s) => {
-    for (const [find, token] of pairs) s = swap(s, new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), token);
-    return swap(swap(s, drivePath, '<path>'), rootedPath, '<path>');
-  };
+  // A token an earlier stage or an earlier scrub wrote is left alone, so that an account named
+  // "user", "root" or "path" cannot turn "<root>" into "<<user>>".
+  const outsideTokens = (s, fn) =>
+    s
+      .split(SCRUB_TOKEN)
+      .map((part, i) => (i % 2 ? part : fn(part)))
+      .join('');
+  // In this order: the two known folders; then any other path, whole, before a name inside it
+  // could break it up and leave its other segments standing; then the two names.
+  // The path forms run once more at the end: taking a name out can leave a path standing free
+  // that was glued to it, and a second scrub must find nothing the first did not.
+  const text = (s) => forms.reduce(asPath, outsideTokens(forms.reduce(asPath, outsideTokens(s, folders)), people));
   const deep = (v) => {
     if (typeof v === 'string') return text(v);
     if (Array.isArray(v)) return v.map(deep);
     if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)]));
     return v;
   };
-  return { deep, count: () => count };
+  return { text, deep, count: () => count };
 }
+
+// What a receipt holds that a check, a person or a command line supplied. The rest is the runner's
+// own (ids, digests, times, relative paths from the contract) and is written as it is: scrubbing
+// an id would cut the receipt loose from its own folder.
+const RECEIPT_FREE_TEXT = ['command', 'environment', 'reasons', 'cases', 'qualifications', 'observation'];
 
 function finalize(root, dir, receipt) {
   const scrub = makeScrubber(root);
-  const clean = scrub.deep(receipt);
+  const clean = { ...receipt };
+  for (const key of RECEIPT_FREE_TEXT) {
+    if (clean[key] !== undefined && clean[key] !== null) clean[key] = scrub.deep(clean[key]);
+  }
   clean.scrubbed = scrub.count();
-  writeJsonAtomic(join(dir, 'receipt.json'), clean);
+  writeJsonNew(join(dir, 'receipt.json'), clean, 'this receipt');
   return clean;
 }
 
@@ -422,7 +578,9 @@ function execute(root, check, dir, id) {
       done(state);
     };
     try {
-      child = spawn(exe === 'node' ? process.execPath : exe, args, {
+      // A file of the build is named from the build root, whatever the check's own folder is.
+      const program = exe === 'node' ? process.execPath : exe.includes('/') ? join(root, exe) : exe;
+      child = spawn(program, args, {
         cwd: join(root, check.cwd ?? '.'),
         env: { ...process.env, GCG_RESULT: join(dir, 'result.json'), GCG_RUN_ID: id },
         stdio: ['ignore', out, err],
@@ -455,35 +613,52 @@ function execute(root, check, dir, id) {
 }
 
 /** What a result file holds, or why it cannot be used. */
-function readResult(dir) {
-  const file = join(dir, 'result.json');
-  if (!existsSync(file)) return { problem: 'the check wrote no result file' };
+function readResult(dir, scrub) {
+  let bytes;
+  try {
+    bytes = readFileSync(join(dir, 'result.json'));
+  } catch {
+    return { problem: 'the check wrote no result file' };
+  }
+  // The file is read once. The digest is of the bytes that were judged, so a file rewritten
+  // after this moment cannot pass for them: its digest will not be the receipt's.
+  const digest = { sha256: sha256(bytes), bytes: bytes.length };
   let doc;
   try {
-    doc = readJson(file);
+    doc = JSON.parse(bytes.toString('utf8'));
   } catch {
-    return { problem: 'the result file is not JSON' };
+    return { problem: 'the result file is not JSON', digest };
   }
-  if (!isObj(doc)) return { problem: 'the result file is not an object' };
-  if (doc.schema !== 'gcg-result/1') return { problem: `the result file's schema is ${JSON.stringify(doc.schema)}, not "gcg-result/1"` };
-  if (!Array.isArray(doc.cases)) return { problem: 'the result file has no list of cases' };
-  const environment = doc.environment ?? {};
-  if (!isObj(environment) || Object.values(environment).some((v) => typeof v !== 'string')) return { problem: 'the result file\'s environment is not an object of strings' };
+  if (!isObj(doc)) return { problem: 'the result file is not an object', digest };
+  if (doc.schema !== 'gcg-result/1') return { problem: `the result file's schema is ${JSON.stringify(doc.schema)}, not "gcg-result/1"`, digest };
+  if (!Array.isArray(doc.cases)) return { problem: 'the result file has no list of cases', digest };
+  // An optional field is one that is absent. A null in its place is a malformed shape.
+  let problem = null;
+  const environment = doc.environment === undefined ? {} : doc.environment;
+  if (!isObj(environment) || Object.values(environment).some((v) => typeof v !== 'string')) problem = 'the result file\'s environment is not an object of strings';
+  else if (Object.keys(environment).some((k) => !ID.test(k) || scrub.text(k) !== k)) problem = 'an environment key in the result file is not a plain name, or is one the scrub would replace';
   const cases = [];
+  const failed = [];
   const seen = new Set();
+  // Every case is read even after a malformed one, so that a failure the check did report is
+  // not lost behind it.
   for (const c of doc.cases) {
-    if (!isObj(c) || typeof c.id !== 'string' || c.id === '' || seen.has(c.id)) return { problem: 'a case has no id, or an id used twice' };
-    seen.add(c.id);
-    if (!['pass', 'fail', 'skip'].includes(c.outcome)) return { problem: `case "${c.id}" has no valid outcome` };
-    const qualifications = c.qualifications ?? [];
-    if (!Array.isArray(qualifications) || qualifications.some((q) => typeof q !== 'string')) return { problem: `case "${c.id}": qualifications must be a list of strings` };
-    const attempts = c.attempts ?? [];
-    if (!Array.isArray(attempts) || attempts.some((a) => !isObj(a) || !['pass', 'fail'].includes(a.outcome) || (a.note !== undefined && typeof a.note !== 'string'))) {
-      return { problem: `case "${c.id}": a malformed attempt` };
-    }
-    cases.push({ id: c.id, outcome: c.outcome, qualifications, attempts: attempts.map((a) => (a.note === undefined ? { outcome: a.outcome } : { outcome: a.outcome, note: a.note })) });
+    let fault = null;
+    const qualifications = isObj(c) && c.qualifications !== undefined ? c.qualifications : [];
+    const attempts = isObj(c) && c.attempts !== undefined ? c.attempts : [];
+    if (!isObj(c) || typeof c.id !== 'string' || c.id === '' || seen.has(c.id)) fault = 'a case has no id, or an id used twice';
+    else if (!['pass', 'fail', 'skip'].includes(c.outcome)) fault = `case "${c.id}" has no valid outcome`;
+    else if (!Array.isArray(qualifications) || qualifications.some((q) => typeof q !== 'string')) fault = `case "${c.id}": qualifications must be a list of strings`;
+    else if (!Array.isArray(attempts) || attempts.some((a) => !isObj(a) || !['pass', 'fail'].includes(a.outcome) || (a.note !== undefined && typeof a.note !== 'string'))) fault = `case "${c.id}": a malformed attempt`;
+    const hasId = isObj(c) && typeof c.id === 'string' && c.id !== '';
+    if (hasId) seen.add(c.id);
+    // A failure counts whether or not its case could be named.
+    if (isObj(c) && c.outcome === 'fail') failed.push(hasId ? c.id : '(a case with no id)');
+    if (fault) problem ??= fault;
+    else cases.push({ id: c.id, outcome: c.outcome, qualifications, attempts: attempts.map((a) => (a.note === undefined ? { outcome: a.outcome } : { outcome: a.outcome, note: a.note })) });
   }
-  return { environment, cases };
+  if (problem) return { problem, failed, digest };
+  return { environment, cases, failed, digest };
 }
 
 /** The outcome of a run that had a process: the first rule that applies. */
@@ -494,10 +669,9 @@ function judge(check, state, result) {
   if (state.exit === null) return ['inconclusive', [`the process was ended by ${state.signal ?? 'a signal'}`]];
   if (state.exit !== 0) return ['fail', [`the process exited ${state.exit}`]];
   if (check.adapter === 'process') return ['pass', ['the process exited 0; that is all a "process" check establishes']];
+  if (result.failed?.length) return ['fail', [`failed: ${result.failed.join(', ')}${result.problem ? `; and ${result.problem}` : ''}`]];
   if (result.problem) return ['inconclusive', [result.problem]];
   const policy = check.policy ?? {};
-  const failed = result.cases.filter((c) => c.outcome === 'fail').map((c) => c.id);
-  if (failed.length) return ['fail', [`failed: ${failed.join(', ')}`]];
   const byId = new Map(result.cases.map((c) => [c.id, c]));
   const missing = policy.required_cases.filter((id) => !byId.has(id));
   if (missing.length) return ['inconclusive', [`required and not reported: ${missing.join(', ')}`]];
@@ -528,10 +702,13 @@ function measure(root, check) {
   return { file, measurement, verdict: ['pass', [`${file.bytes} bytes, measured`]] };
 }
 
-function outputDigests(dir) {
+function outputDigests(dir, known = {}) {
   const out = {};
   for (const name of ['stdout.log', 'stderr.log', 'result.json', 'inputs.json', 'handover.json']) {
-    const h = hashFile(join(dir, name));
+    // A digest already taken from the bytes that were judged is kept; the file is not read again.
+    // For a result check this is the digest of what was judged, or nothing when no file was
+    // there to judge: one that appears afterwards is not the result.
+    const h = name in known ? known[name] : hashFile(join(dir, name));
     if (h) out[name] = h;
   }
   return out;
@@ -551,7 +728,9 @@ async function runCheck(root, checkId) {
   const { policy = {}, ...definition } = check;
   const sets = check.inputs ?? [];
   const before = fingerprintSets(root, contract, sets, { allowEmpty: false });
-  const artifactBefore = check.subject === 'artifact' ? hashFile(join(root, check.artifact)) : null;
+  // A measurement reads its file once, when it measures. Any other check on a file hashes it
+  // before and after.
+  let artifactBefore = check.subject === 'artifact' && check.adapter !== 'artifact' ? hashFile(join(root, check.artifact)) : null;
 
   const started = new Date();
   const id = newId(started, checkId);
@@ -578,24 +757,34 @@ async function runCheck(root, checkId) {
   let artifactAfter = artifactBefore;
   let observed = {};
   let exitCode = null;
+  let resultDigest = null;
 
   if (check.adapter === 'artifact') {
     const m = measure(root, check);
     [outcome, reasons] = m.verdict;
     receipt.measurement = m.measurement;
     receipt.termination = null;
+    // A measurement is of one moment: the file as measured is the receipt's whole subject.
+    artifactBefore = m.file;
     artifactAfter = m.file;
+    after = fingerprintSets(root, contract, sets, { allowEmpty: true });
   } else {
     const state = await execute(root, check, dir, id);
     after = fingerprintSets(root, contract, sets, { allowEmpty: true });
     if (check.subject === 'artifact') artifactAfter = hashFile(join(root, check.artifact));
-    const result = check.adapter === 'result' ? readResult(dir) : {};
+    const result = check.adapter === 'result' ? readResult(dir, makeScrubber(root)) : {};
+    resultDigest = result.digest ?? null;
     [outcome, reasons] = judge(check, state, result);
     receipt.termination = { exit: state.exit, signal: state.signal, timed_out: state.timed_out, spawn_error: state.spawn_error };
     if (state.spawn_error) exitCode = 2;
     if (result.cases) {
       observed = result.environment;
-      for (const c of result.cases) for (const q of c.qualifications) qualifications.push(`${c.id}: ${q}`);
+      for (const c of result.cases) {
+        for (const q of c.qualifications) qualifications.push(`${c.id}: ${q}`);
+        // A pass that took more than one try says so, whether or not the check thought to.
+        const tries = c.attempts.filter((a) => a.outcome === 'fail').length;
+        if (c.outcome === 'pass' && tries > 0) qualifications.push(`runner: ${c.id}: passed after ${tries} failed attempt${tries === 1 ? '' : 's'}`);
+      }
       receipt.cases = KEEP_QUALIFICATIONS ? result.cases : result.cases.map((c) => ({ id: c.id, outcome: c.outcome }));
     }
   }
@@ -603,7 +792,8 @@ async function runCheck(root, checkId) {
   const finished = new Date();
   const stable = sets.every((name) => before[name].digest === after[name].digest);
   if (!stable) qualifications.push('runner: the inputs changed during the run');
-  if (check.adapter !== 'artifact' && check.subject === 'artifact' && !check.builds_artifact && artifactBefore && artifactBefore.sha256 !== artifactAfter?.sha256) {
+  // Appearing or vanishing during the run is a change too.
+  if (check.adapter !== 'artifact' && check.subject === 'artifact' && !check.builds_artifact && (artifactBefore?.sha256 ?? null) !== (artifactAfter?.sha256 ?? null)) {
     qualifications.push('runner: the artifact changed during the run');
   }
   writeFileSync(join(dir, 'inputs.json'), JSON.stringify({ before: Object.fromEntries(sets.map((n) => [n, before[n].manifest])), after: Object.fromEntries(sets.map((n) => [n, after[n].manifest])) }, null, 2) + '\n');
@@ -621,7 +811,7 @@ async function runCheck(root, checkId) {
     outcome,
     reasons,
     qualifications: KEEP_QUALIFICATIONS ? qualifications : [],
-    output: outputDigests(dir),
+    output: outputDigests(dir, check.adapter === 'result' ? { 'result.json': resultDigest } : {}),
   });
   const written = finalize(root, dir, receipt);
   return { receipt: written, exitCode: exitCode ?? (outcome === 'pass' ? 0 : 1) };
@@ -629,14 +819,16 @@ async function runCheck(root, checkId) {
 
 // ---------------------------------------------------------------- human observations
 
-function parseEnv(pairs) {
+function parseEnv(pairs, scrub) {
   const env = {};
   for (const pair of pairs) {
     const at = pair.indexOf('=');
     if (at < 1) throw new ConfigError(`--env takes key=value, not "${pair}"`);
-    env[pair.slice(0, at)] = pair.slice(at + 1);
+    const key = pair.slice(0, at);
+    if (!ID.test(key) || scrub.text(key) !== key) throw new ConfigError(`--env: the key "${scrub.text(key)}" must be a plain name (letters, digits, ".", "_", "-") that holds nothing private`);
+    env[key] = pair.slice(at + 1);
   }
-  return env;
+  return scrub.deep(env);
 }
 
 function recordHandover(root, obligationId, opts) {
@@ -647,11 +839,16 @@ function recordHandover(root, obligationId, opts) {
   const path = relPath(opts.artifact, '--artifact');
   const file = hashFile(join(root, path));
   if (!file) throw new ConfigError(`${path} is missing: there is nothing to hand over`);
+  // Everything that can be refused is checked before the folder is made.
+  for (const name of ['outcome', 'by', 'source']) {
+    if (opts[name] !== undefined) throw new ConfigError(`--${name} belongs to the report (record --report <run-id>), not to the handover`);
+  }
+  const reported = parseEnv(opts.env, makeScrubber(root));
   const now = new Date();
   const id = newId(now, obligationId);
   const dir = makeRunDir(root, id);
-  const handover = { schema: 'gcg-handover/1', id, kind: 'observation', obligation: obligationId, artifact: { path, ...file }, environment: { reported: parseEnv(opts.env) }, handed_over: iso(now) };
-  writeJsonAtomic(join(dir, 'handover.json'), handover);
+  const handover = { schema: 'gcg-handover/1', id, kind: 'observation', obligation: obligationId, artifact: { path, ...file }, environment: { reported }, handed_over: iso(now) };
+  writeJsonNew(join(dir, 'handover.json'), handover, 'this handover');
   return handover;
 }
 
@@ -660,10 +857,30 @@ function recordReport(root, runId, opts) {
   if (typeof runId !== 'string' || !ID.test(runId)) throw new ConfigError('--report takes a run id');
   const dir = join(root, '.gcg', 'runs', runId);
   if (!existsSync(join(dir, 'handover.json'))) throw new ConfigError(`no pending observation "${runId}"`);
+  // The exact id: a disk that ignores case would find the folder under another spelling, and the
+  // receipt would then carry an id that is not its folder's.
+  if (!readdirSync(join(root, '.gcg', 'runs')).includes(runId)) throw new ConfigError(`no pending observation "${runId}": a run id is written exactly, capitals included`);
   if (existsSync(join(dir, 'receipt.json'))) throw new ConfigError(`observation "${runId}" already has its report; a receipt is not rewritten`);
   if (!OUTCOMES.includes(opts.outcome)) throw new ConfigError(`--outcome must be one of ${OUTCOMES.join(', ')}`);
-  if (!opts.by || !opts.source) throw new ConfigError('a report needs --by (who reported) and --source (where their words are recorded)');
-  const handover = readJson(join(dir, 'handover.json'));
+  if (typeof opts.by !== 'string' || opts.by.trim() === '' || typeof opts.source !== 'string' || opts.source.trim() === '') {
+    throw new ConfigError('a report needs --by (who reported) and --source (where their words are recorded), each in words');
+  }
+  if (opts.artifact !== undefined || opts.positional.length > 1) throw new ConfigError('a report is about the file and the obligation of its handover: it takes neither --artifact nor an obligation id');
+  const scrub = makeScrubber(root);
+  const reportedNow = parseEnv(opts.env, scrub);
+  // The handover is read as untrusted as a result file: it may be old, moved or edited.
+  let handover = null;
+  try {
+    handover = readJson(join(dir, 'handover.json'));
+  } catch {
+    // refused below
+  }
+  const hex = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+  const told = handover?.environment?.reported;
+  if (!isObj(handover) || handover.schema !== 'gcg-handover/1' || handover.id !== runId || typeof handover.obligation !== 'string' || !isObj(handover.artifact) || typeof handover.artifact.path !== 'string' || !hex(handover.artifact.sha256) || typeof handover.handed_over !== 'string' || !isObj(told) || Object.values(told).some((v) => typeof v !== 'string')) {
+    throw new ConfigError(`the handover in "${runId}" is not one this runner wrote for that id`);
+  }
+  if (Object.keys(told).some((k) => !ID.test(k) || scrub.text(k) !== k)) throw new ConfigError(`the handover in "${runId}" has an environment key that is not a plain name, or that holds something private`);
   const now = new Date();
   const file = { sha256: handover.artifact.sha256, bytes: handover.artifact.bytes };
   const receipt = {
@@ -677,7 +894,7 @@ function recordReport(root, runId, opts) {
     finished: iso(now),
     subject: 'artifact',
     artifact: { path: handover.artifact.path, before: file, after: file },
-    environment: { requested: {}, observed: {}, reported: { ...handover.environment.reported, ...parseEnv(opts.env) }, runner: runnerEnvironment() },
+    environment: { requested: {}, observed: {}, reported: { ...handover.environment.reported, ...reportedNow }, runner: runnerEnvironment() },
     git: gitContext(root),
     outcome: opts.outcome,
     reasons: ['reported by a person; the runner cannot know the test was done'],
@@ -690,13 +907,45 @@ function recordReport(root, runId, opts) {
 
 // ---------------------------------------------------------------- the assessment
 
+/** Whether a receipt holds what its kind must hold. One that does not is listed and not counted. */
+function validReceipt(r, name) {
+  const str = (v) => typeof v === 'string' && v !== '';
+  const hex = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+  const strList = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+  const strMap = (v) => isObj(v) && Object.values(v).every((x) => typeof x === 'string');
+  const hashOrNull = (v) => v === null || v === undefined || (isObj(v) && hex(v.sha256));
+  if (!isObj(r) || r.schema !== 'gcg-receipt/1' || r.id !== name || !OUTCOMES.includes(r.outcome)) return false;
+  // A time is the runner's own form of a real moment: anything else could sort out of order.
+  if (!str(r.finished) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(r.finished)) return false;
+  const moment = new Date(r.finished);
+  if (Number.isNaN(moment.getTime()) || moment.toISOString() !== r.finished) return false;
+  if (!hex(r.contract_digest) || !strList(r.reasons) || !strList(r.qualifications)) return false;
+  if (!isObj(r.output) || !Object.values(r.output).every((o) => isObj(o) && hex(o.sha256))) return false;
+  if (!isObj(r.environment)) return false;
+  if (r.artifact !== null && r.artifact !== undefined && !(isObj(r.artifact) && str(r.artifact.path) && hashOrNull(r.artifact.before) && hashOrNull(r.artifact.after))) return false;
+  if (r.kind === 'check') {
+    if (!str(r.check) || !hex(r.definition_digest) || !hex(r.policy_digest) || !strMap(r.environment.observed)) return false;
+    const print = (f) => isObj(f) && hex(f.digest) && Number.isInteger(f.files) && f.files >= 0;
+    return isObj(r.inputs) && Object.values(r.inputs).every((i) => isObj(i) && print(i.before) && print(i.after));
+  }
+  if (r.kind === 'observation') return str(r.obligation) && hex(r.artifact?.after?.sha256) && str(r.observation?.by) && str(r.observation?.source) && strMap(r.environment.reported);
+  return false;
+}
+
 function readRuns(root) {
   const runs = { receipts: [], incomplete: [], pending: [], invalid: [] };
   const folder = join(root, '.gcg', 'runs');
   if (!existsSync(folder)) return runs;
   for (const name of readdirSync(folder).sort()) {
     const dir = join(folder, name);
-    if (!statSync(dir).isDirectory()) continue;
+    let folderThere = false;
+    try {
+      folderThere = statSync(dir).isDirectory();
+    } catch {
+      // a link that leads nowhere: listed as invalid below, and the other runs are still read
+      runs.invalid.push(name);
+    }
+    if (!folderThere) continue;
     if (existsSync(join(dir, 'receipt.json'))) {
       let r = null;
       try {
@@ -704,8 +953,7 @@ function readRuns(root) {
       } catch {
         // counted as invalid below
       }
-      const ok = isObj(r) && r.schema === 'gcg-receipt/1' && r.id === name && ['check', 'observation'].includes(r.kind) && OUTCOMES.includes(r.outcome) && typeof r.finished === 'string';
-      if (ok) runs.receipts.push({ ...r, dir });
+      if (validReceipt(r, name)) runs.receipts.push({ ...r, dir });
       else runs.invalid.push(name);
     } else if (existsSync(join(dir, 'handover.json'))) runs.pending.push(name);
     else if (existsSync(join(dir, 'started.json'))) runs.incomplete.push(name);
@@ -719,7 +967,17 @@ function integrityOf(receipt) {
   const reasons = [];
   for (const [name, digest] of Object.entries(receipt.output ?? {})) {
     const now = hashFile(join(receipt.dir, name));
-    if (!now) {
+    // lstat sees a link that leads nowhere, which a plain existence test takes for nothing.
+    let entry = null;
+    try {
+      entry = lstatSync(join(receipt.dir, name));
+    } catch {
+      // nothing by that name
+    }
+    if (!now && entry) {
+      state = 'failed';
+      reasons.push(`${name} is there and cannot be read as the file the receipt recorded`);
+    } else if (!now) {
       if (state === 'ok') state = 'output_missing';
       reasons.push(`${name} is no longer in the run folder; the receipt holds its digest only`);
     } else if (now.sha256 !== digest.sha256) {
@@ -730,12 +988,12 @@ function integrityOf(receipt) {
   return { state, reasons };
 }
 
-function assessObligation(root, contract, id, runs, cache) {
+function assessObligation(root, contract, id, runs, cache, scrub) {
   const ob = contract.obligations[id];
   const check = ob.evidence === 'check' ? contract.checks[ob.check] : null;
   const all = runs.receipts
     .filter((r) => (check ? r.kind === 'check' && r.check === ob.check : r.kind === 'observation' && r.obligation === id))
-    .sort((a, b) => (a.finished < b.finished ? -1 : a.finished > b.finished ? 1 : a.id < b.id ? -1 : 1));
+    .sort((a, b) => Date.parse(a.finished) - Date.parse(b.finished) || (a.id < b.id ? -1 : 1));
   const entry = { id, requirement: ob.requirement, evidence: ob.evidence, outcome: 'not_run', applicability: 'none', integrity: 'ok', reasons: [], receipt: null, qualifications: [], earlier: [] };
   if (all.length === 0) {
     entry.reasons.push(check ? `no receipt for the check "${ob.check}"` : 'no reported observation');
@@ -751,7 +1009,11 @@ function assessObligation(root, contract, id, runs, cache) {
   if (check && check.subject !== ob.subject) scope.push(`the check is about ${check.subject}, the obligation about ${ob.subject}: evidence does not transfer`);
   const seen = check ? chosen.environment?.observed ?? {} : chosen.environment?.reported ?? {};
   const word = check ? 'observed' : 'reported';
-  for (const [key, want] of Object.entries(ob.environment ?? {})) {
+  // The receipt holds its values scrubbed, so what the obligation requires is scrubbed the same
+  // way before the two are compared.
+  for (const [rawKey, rawWant] of Object.entries(ob.environment ?? {})) {
+    const key = scrub.text(rawKey);
+    const want = scrub.text(rawWant);
     if (!Object.hasOwn(seen, key)) scope.push(`environment ${key}: "${want}" is required and nothing was ${word} (unknown does not match)`);
     else if (seen[key] !== want) scope.push(`environment ${key}: "${want}" is required, "${seen[key]}" was ${word}`);
   }
@@ -776,10 +1038,17 @@ function assessObligation(root, contract, id, runs, cache) {
         stale.push(`the input set "${name}" has changed since the receipt${detail}`);
       }
     }
+    // A file measured against another: the other is part of what was measured.
+    if (check.adapter === 'artifact' && policy.same_as !== undefined) {
+      const other = hashFile(join(root, policy.same_as));
+      const then = chosen.measurement?.same_as?.sha256 ?? null;
+      // Missing then and missing now is no change: the receipt already says so in its outcome.
+      if ((other?.sha256 ?? null) !== then) stale.push(`${policy.same_as}, which the file was measured against, has ${other ? 'changed' : 'gone'} since the receipt`);
+    }
   }
   if (check && chosen.inputs_stable === false) stale.push('the inputs changed during the run: the receipt is about no one state of the tree');
-  if (check && check.adapter !== 'artifact' && !check.builds_artifact && chosen.artifact?.before && chosen.artifact.before.sha256 !== chosen.artifact.after?.sha256) {
-    stale.push('the artifact changed during a run that does not build it');
+  if (check && check.adapter !== 'artifact' && !check.builds_artifact && chosen.artifact && (chosen.artifact.before?.sha256 ?? null) !== (chosen.artifact.after?.sha256 ?? null)) {
+    stale.push('the artifact changed, appeared or vanished during a run that does not build it');
   }
   if (ob.artifact !== undefined) {
     const now = hashFile(join(root, ob.artifact));
@@ -804,11 +1073,54 @@ function assessObligation(root, contract, id, runs, cache) {
   return entry;
 }
 
+/**
+ * The requirement ids of a design: the first cell, "R" and digits, of a table's data rows. Not a
+ * header row (the row a separator line follows), and not a row inside a code fence, which is an
+ * example of a row. A fence closes on a line of the same mark at least as long as its opener.
+ */
+export function requirementIds(text) {
+  // Read as Markdown reads it, and no more loosely: a table is a header row with a delimiter row
+  // right under it, then data rows until a line that is not a row; a fence opens on at most three
+  // spaces of indent and closes on a line of the same mark at least as long.
+  const lines = text.split(/\r?\n/);
+  const isDelimiter = (line) => /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(line) && line.includes('-');
+  const ids = [];
+  let fence = null;
+  let inTable = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && mark[2].trim() === '') fence = null;
+      continue;
+    }
+    if (mark) {
+      fence = mark[1];
+      inTable = false;
+      continue;
+    }
+    if (!inTable) {
+      if (line.includes('|') && isDelimiter(lines[i + 1] ?? '')) {
+        inTable = true;
+        i++; // the header row is not data; the delimiter row is skipped with it
+      }
+      continue;
+    }
+    if (line.trim() === '' || !line.includes('|')) {
+      inTable = false;
+      continue;
+    }
+    const row = /^ {0,3}\|[ \t]*(R\d+)[ \t]*\|/.exec(line);
+    if (row && !ids.includes(row[1])) ids.push(row[1]);
+  }
+  return ids;
+}
+
 function coverageOf(root, contract) {
   const source = contract.requirements?.source ?? 'architecture.md';
   const used = [...new Set(Object.values(contract.obligations).map((o) => o.requirement).filter((r) => r !== null))];
   if (!existsSync(join(root, source))) return { source, coverage: null, used };
-  const design = [...new Set([...readFileSync(join(root, source), 'utf8').matchAll(/^\|\s*(R\d+)\s*\|/gm)].map((m) => m[1]))];
+  const design = requirementIds(readFileSync(join(root, source), 'utf8'));
   return {
     source,
     used,
@@ -822,9 +1134,11 @@ export function evaluate(root) {
   const runs = readRuns(root);
   const required = contract.boundaries?.release?.requires ?? [];
   const cache = new Map();
-  const obligations = Object.keys(contract.obligations).map((id) => ({ ...assessObligation(root, contract, id, runs, cache), required: required.includes(id) }));
+  const scrub = makeScrubber(root);
+  const obligations = Object.keys(contract.obligations).map((id) => ({ ...assessObligation(root, contract, id, runs, cache, scrub), required: required.includes(id) }));
   const { source, coverage } = coverageOf(root, contract);
-  const plans = existsSync(join(root, 'plans')) ? readPlans(root) : null;
+  const found = readPlans(root);
+  const plans = found.length ? found : null;
   const open = items.filter((i) => i.state === 'open');
 
   const blockers = [];
@@ -851,16 +1165,19 @@ export function evaluate(root) {
     enforced: false,
     decision: blockers.length ? 'blocked' : 'ready',
     eligible: blockers.length === 0,
-    blockers,
-    obligations,
+    // Free text is scrubbed here as it is in a receipt; ids are left as they are.
+    blockers: scrub.deep(blockers),
+    obligations: obligations.map((o) => ({ ...o, reasons: scrub.deep(o.reasons), qualifications: scrub.deep(o.qualifications) })),
     receipts: obligations.filter((o) => o.required && o.receipt).map((o) => o.receipt),
     exceptions: [],
     coverage,
-    open_items: open,
-    plans: plans ? plans.map((p) => ({ id: p.id ?? p.file, status: p.status ?? null })) : null,
-    incomplete_runs: runs.incomplete,
-    pending_observations: runs.pending,
-    invalid_receipts: runs.invalid,
+    open_items: open.map((i) => ({ ...scrub.deep(i), id: i.id, obligation: i.obligation })),
+    plans: plans ? scrub.deep(plans.map((p) => ({ id: p.id ?? p.file, status: p.status ?? null }))) : null,
+    // A name here is a folder's, and a folder nobody but the runner should have made can still
+    // be called anything.
+    incomplete_runs: scrub.deep(runs.incomplete),
+    pending_observations: scrub.deep(runs.pending),
+    invalid_receipts: scrub.deep(runs.invalid),
   };
 }
 
@@ -915,18 +1232,28 @@ function table(doc) {
 function parseArgs(argv) {
   const opts = { positional: [], env: [], root: '.', json: false };
   const valued = ['root', 'artifact', 'report', 'outcome', 'by', 'source', 'boundary', 'mode'];
+  const given = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--json') opts.json = true;
     else if (arg === '--env') {
-      if (argv[i + 1] === undefined) throw new ConfigError('--env needs a value');
+      if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new ConfigError('--env needs a value');
       opts.env.push(argv[++i]);
+      given.push('env');
     } else if (arg.startsWith('--')) {
       const name = arg.slice(2);
       if (!valued.includes(name)) throw new ConfigError(`unknown option ${arg}`);
-      if (argv[i + 1] === undefined) throw new ConfigError(`${arg} needs a value`);
+      // Another option is not a value: "--source --json" is a --source with nothing after it.
+      if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new ConfigError(`${arg} needs a value`);
       opts[name] = argv[++i];
+      given.push(name);
     } else opts.positional.push(arg);
+  }
+  // An option that belongs to another command is refused: ignoring it would let a command
+  // answer a question it was not asked.
+  const own = { run: [], record: ['artifact', 'report', 'outcome', 'by', 'source', 'env'], assess: ['boundary', 'mode'], status: [] }[opts.positional[0]];
+  for (const name of given) {
+    if (name !== 'root' && own && !own.includes(name)) throw new ConfigError(`--${name} is not an option of "${opts.positional[0]}"`);
   }
   return opts;
 }

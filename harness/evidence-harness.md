@@ -34,7 +34,13 @@ Templates: `evidence-contract-template.json`, `open-items-template.json`.
 
 Every path written in a contract, an open-items file or a command line is relative to the
 build root, with forward slashes, no `..` segment and no backslash. A path that breaks
-this is a configuration error. Nothing the runner writes contains an absolute path.
+this is a configuration error; each alternative of a `{a,b}` is held to it. A leading `./`
+is allowed and changes nothing, and `./` alone is the whole build. A check's executable is
+a bare name found on the system's path (`node`), or a file of the build by such a relative
+path, which is taken from the build root whatever the check's `cwd`; never a rooted one.
+The runner itself records no absolute path.
+`--source` and `--by` are references in words, not paths: free text, scrubbed like any
+other.
 
 ## Commands
 
@@ -50,7 +56,11 @@ Every command takes `--root <dir>` (default: the current folder) and `--json`. W
 `--json`, standard output is exactly one JSON document: the receipt (`run`, `record
 --report`), the handover (`record`), the assessment (`assess`), the status (`status`), or
 `{"error": "..."}` on exit 2. Without it the output is a short text; `assess` and `status`
-print a Markdown table.
+print a Markdown table. An option that belongs to another command, or to the other form
+of `record`, is refused (exit 2), not ignored: `status --mode enforce` is an error, not a
+status, and an `--outcome` given at a handover is not quietly dropped. An option that
+needs a value does not take the next option for one: `--source --json` is a `--source`
+with nothing after it. A report names its handover by the exact run id, capitals included.
 
 | Exit | `run` | `record` | `assess`, `status` |
 |---|---|---|---|
@@ -117,12 +127,12 @@ optional. See [Fingerprints](#fingerprints).
 | `adapter` | yes | `process`, `result` or `artifact` |
 | `run` | `process`, `result` | the executable and its arguments, started without a shell. `node` as the executable means the Node binary the runner itself runs on |
 | `cwd` | no | default `.` |
-| `timeout_s` | `process`, `result` | a number above 0 |
+| `timeout_s` | `process`, `result` | a number above 0, at most 2147483 (what a timer can hold) |
 | `inputs` | `process`, `result` (not empty); optional for `artifact` | names from `inputs` |
 | `subject` | yes | what the check is about: `source` (the tree), `harness` (a development harness) or `artifact` (a product file) |
 | `artifact` | when `subject` is `artifact` | the file |
 | `builds_artifact` | no | `true` when the check itself writes the artifact |
-| `requested` | no | settings asked for, strings; recorded as requested, never as observed |
+| `requested` | no | settings asked for, strings under plain names; recorded as requested, never as observed |
 | `policy` | no | by adapter, below |
 
 - **`process`**: exit status only. Policy is empty. It supports "this command completed
@@ -140,9 +150,14 @@ optional. See [Fingerprints](#fingerprints).
 | `owner` | yes | `operator` or `orchestrator`: whose it is to change. Recorded, not enforced, in this version |
 | `evidence` | yes | `check` or `observation` (a person's report) |
 | `check` | when `evidence` is `check` | a check id |
-| `subject` | yes | what the evidence must be about: `source`, `harness` or `artifact` |
+| `subject` | yes | what the evidence must be about: `source`, `harness` or `artifact`. For an observation it is `artifact`: a person is handed a file |
 | `artifact` | no | a file: the evidence must be about a file with exactly this file's current bytes |
 | `environment` | no | values that must have been observed, compared as exact strings |
+
+An environment key, wherever one is written (here, under `requested`, in a result file,
+after `--env`), is a plain name like an id: letters, digits, `.`, `_`, `-`. A key that is
+a path, or that the scrub would replace, is refused: in a contract or on a command line as
+a configuration error, in a result file as a malformed shape.
 
 **`boundaries.release.requires`** lists the obligations a release needs. An empty or
 missing list can never give an eligible release.
@@ -152,9 +167,26 @@ missing list can never give an eligible release.
 An input set's fingerprint is taken from the disk, not from git, so an untracked or
 ignored file that matches is included; a required ignored input is covered by naming it.
 The files are every file under the root that matches an `include` glob and no `exclude`
-glob. `.git/`, `node_modules/`, `.gcg/runs/` and `.gcg/assessments/` are never read.
-Globs are the plan files' dialect: `**` crosses folders, `*` and `?` do not, `{a,b}`
-alternates, `folder/` means `folder/**`, and case is ignored.
+glob. Never read, however their names are cased: anything called `.git` at any depth (a
+folder, or the one-line file a linked worktree has), a `node_modules/` folder at any
+depth, and the build's own `.gcg/runs/` and `.gcg/assessments/` at its root. An include
+that names one of them without a wildcard is a configuration error (the lockfile stands
+for `node_modules/`). A link is read as what it leads to: a file as that file, a folder
+as that folder, so that includes and excludes mean for its contents what they mean
+anywhere else. A link back to a folder already on the way is not walked round again. A
+link that leads into a never-read folder of the build is skipped, or is a configuration
+error if a glob names the linked file itself. A link that cannot be followed is a
+configuration error wherever a glob could have wanted what it leads to. A folder is
+opened only if the glob, segment by segment, could match something in it. Globs are the plan files' dialect: `**` crosses folders, `*` and `?` do
+not, `{a,b}` alternates, `folder/` means `folder/**`, and case is ignored, for a path
+with no wildcard too, so the answer does not depend on how the disk treats case. A
+matched file or a folder on the way that cannot be read is a configuration error: what
+cannot be read cannot be fingerprinted.
+
+Leave the runner itself out of every input set, as the template does: it decides how a
+receipt is written, not what a check does, and a receipt names the runner's version. With
+it in, replacing the runner makes every receipt stale (seen in the replay on a finished
+build).
 
 The manifest is one line per file, `path<TAB>sha256 of its bytes`, sorted by path; the
 fingerprint is the sha256 of the manifest, so an added, deleted, renamed or changed file
@@ -195,9 +227,12 @@ never counted as evidence.
 }
 ```
 
-`environment` (string values), `qualifications` and `attempts` are optional. A case
-`outcome` is `pass`, `fail` or `skip`; an attempt's is `pass` or `fail`. Case ids are
-unique.
+`environment` (string values), `qualifications` and `attempts` are optional, which means
+absent: a `null` in their place is a malformed shape. A case `outcome` is `pass`, `fail`
+or `skip`; an attempt's is `pass` or `fail`. Case ids are unique. Every case is read even
+after a malformed one, so a failure the check did report is not lost behind it, wherever
+in the list it stands and whether or not its case has an id. The file is read once: the digest the receipt keeps is of the
+bytes that were judged, so a file rewritten afterwards fails integrity.
 
 **The outcome** of a run, first rule that applies:
 
@@ -208,8 +243,9 @@ unique.
 | any with a process | the runner was interrupted, or the process was ended by a signal | `inconclusive` |
 | any with a process | a nonzero exit | `fail` |
 | `process` | otherwise | `pass` |
+| `result` | no result file, not JSON, another `schema`, or no list of cases: nothing in it is read | `inconclusive` |
 | `result` | any reported case is `fail` | `fail` |
-| `result` | no result file, not JSON, another `schema`, or a malformed shape | `inconclusive` |
+| `result` | a malformed case, or a malformed environment | `inconclusive` |
 | `result` | a required case is missing or `skip` | `inconclusive` |
 | `result` | a reported case carries a qualification that is not permitted | `inconclusive` |
 | `result` | otherwise | `pass` |
@@ -248,19 +284,45 @@ is read even then, so that its cases and qualifications reach the receipt.
 
 `output` is keyed by file name. An `earlier` entry in an assessment is `{ "id", "outcome" }`.
 
-The runner itself records no absolute path. What a check reports can hold one, so before
-a receipt is written every string in it is scrubbed: the build root, the home folder, the
+What a check, a person or a command line supplied can hold something private, so it is
+scrubbed before it is written: in a receipt the `command`, the `environment`, the
+`reasons`, the `cases`, the `qualifications` and the `observation`; in a handover the
+reported environment; in an assessment the blockers, each obligation's reasons and
+qualifications, the open items, the plans' ids and statuses, and the names of run folders
+listed as incomplete, pending or invalid. Values only: a key is a
+name the schema or a check chose, and rewriting one breaks whatever reads it, which is why
+a key that would need scrubbing is refused instead. The build root, the home folder, the
 machine's name and the account's name (names of three characters or more) are replaced by
 `<root>`, `<home>`, `<host>` and `<user>`, and anything else that has the form of an
-absolute path (a drive letter and a slash, or a rooted path of two segments or more) by
-`<path>`. The last is by form only, so it can replace a harmless string. The log files are
-not scrubbed and stay in the ignored run folder; the receipt holds their digests. The
-scrub is a net, not a proof: a check's free text can still say something private in other
-words, and the build's `pre-push` scan stays the last check before anything is published.
+absolute path (a drive letter and a slash, a `file:` URL, a network share written with
+either slash, or a rooted path of two segments or more, in any script) by `<path>`. A web
+address is left as it is. The last is by form only, so it
+can replace a harmless string. The order is: the two folders, then any other path whole,
+then the two names, so a name inside a path goes with the path. Scrubbing a text twice
+gives the same text as scrubbing it once, whatever the account is called. Ids, digests, times and the contract's own relative paths are the
+runner's and are written as they are: scrubbing an id would cut a receipt loose from its
+folder. The log files are not scrubbed and stay in the ignored run folder; the receipt
+holds their digests. The scrub is a net, not a proof: free text can still say something
+private in other words, and the build's `pre-push` scan stays the last check before
+anything is published.
 
-The runner adds a qualification of its own when the inputs changed during the run, when
-the artifact changed during a run that does not build it, and (at assessment) when an
-earlier run on the same inputs and definition ended differently.
+A receipt that lacks what its kind must hold, or holds it in another shape, is listed
+under `invalid_receipts` and not counted, and never stops an assessment. For both kinds:
+the contract's digest, lists of strings for reasons and qualifications, digests of 64 hex
+digits, and a finishing time in the runner's own form (`2026-12-08T19:14:05.928Z`) that
+is a real moment. For a check: its check id, its definition and policy digests, a
+fingerprint for each input set and the observed environment. For an observation: its
+obligation, the file's hash, who reported and where. Receipts are ordered by their
+finishing moment, not by its spelling.
+
+A receipt or a handover is written under a lock file made exclusively, to a temporary
+name, then renamed into place: whole or not at all, and never over one that is there.
+
+The runner adds a qualification of its own when the inputs changed during the run; when
+the artifact changed, appeared or vanished during a run that does not build it; when a
+case passed after one or more failed attempts, whether or not the check declared anything;
+and (at assessment) when an earlier run on the same inputs and definition ended
+differently.
 
 ## Human observations
 
@@ -275,6 +337,10 @@ A person's report is a different kind of evidence, entered in two steps.
    as hashed at the handover, `environment.reported` (the `--env` values of both steps),
    and `observation`: `by`, `source`, `handed_over`, `reported`. `--source` points to
    where the person's words are recorded (the run log); the words are not copied.
+
+`--by` and `--source` are each given in words; a blank is refused. The handover is read
+back as untrusted as a result file: it must be one the runner wrote for that run id, with
+plain environment keys, or the report is refused.
 
 The runner checks the record's shape and what file it is about. It cannot know that the
 person did the test.
@@ -295,7 +361,7 @@ person did the test.
 ```
 
 `obligation` is an obligation id or `null`. `state` is `open`, `resolved` (needs
-`resolution`) or `deferred` (needs `destination`). `ref` is optional. Only decision-relevant
+`resolution`) or `deferred` (needs `destination`). `ref` is optional. All three are text. Only decision-relevant
 uncertainty belongs here.
 
 ## The assessment
@@ -314,10 +380,14 @@ receipts are listed under `earlier` with their outcomes; none is deleted or repl
 
 - `out_of_scope`: the check's `subject` is not the obligation's; or a required
   environment value was not observed, or was observed otherwise (for an observation: not
-  reported). A value nobody observed is unknown, and unknown does not match.
+  reported). A value nobody observed is unknown, and unknown does not match. The required
+  value is scrubbed as the receipt's was before the two are compared, so do not require a
+  value the scrub replaces.
 - `stale`: the check's definition or policy is no longer what the receipt was run under;
   an input set's fingerprint now differs from the receipt's; the inputs changed during the
-  run; the artifact changed during a run that does not build it; the obligation names an
+  run; the artifact changed, appeared or vanished during a run that does not build it; a
+  file was measured against another (`same_as`) and the other has changed or gone since
+  (one that was missing then and is missing now has not changed); the obligation names an
   artifact whose current bytes are not the ones the receipt is about, or the file is
   missing.
 - `current`.
@@ -327,7 +397,8 @@ the change was to make, and its acceptance, are not handled in this version.
 
 **Integrity.** `ok`; `output_missing` when a file the receipt lists is no longer in the
 run folder (reported; the receipt still counts, since logs are scratch); `failed` when
-one is there with another digest (the receipt does not count).
+one is there with another digest, or something that is not a readable file is in its
+place, a link that leads nowhere included (the receipt does not count).
 
 `reasons` says why, in words. `qualifications` are the receipt's.
 
@@ -343,7 +414,7 @@ The document:
 | `exceptions` | empty in this version |
 | `coverage` | `covered`: requirement ids with an obligation; `manual`: ids in the design with none, left to the existing manual procedure; `unknown`: ids in the contract that the design does not have |
 | `open_items` | the items whose state is `open` |
-| `plans` | each plan's `id` and `status`, or `null` when the build has no plans |
+| `plans` | each plan's `id` and `status`, or `null` when the build has no plan file |
 | `incomplete_runs`, `pending_observations`, `invalid_receipts` | run ids |
 
 The decision is `ready` only when all of these hold: the boundary requires at least one
@@ -355,8 +426,12 @@ obligations registered: `coverage.manual` lists what the receipts say nothing ab
 A boundary that requires nothing is not a configuration error: the assessment is made,
 and is `blocked`.
 
-Requirement ids are read from the design file as the first cell of a table row whose
-content is `R` and digits: `| R1 | ...`. Header and separator rows are not ids.
+Requirement ids are read from the design file as Markdown reads it, and no more loosely.
+An id is the first cell, `R` and digits, of a data row of a table: `| R1 | ...`. A table
+is a header row with a delimiter row (`|---|---|`) right under it, then data rows until a
+line that is not a row. So a header row is not an id, a lone row with no table around it
+is not one, and neither is a row inside a code fence. A fence opens on at most three
+spaces of indent and closes on a line of the same mark at least as long.
 
 ## Limits
 
@@ -368,6 +443,18 @@ content is `R` and digits: `| R1 | ...`. Header and separator rows are not ids.
 - A `process` receipt proves a command ran and how it exited, not what the command covers.
 - A hard stop of the runner itself leaves an incomplete run. What happens to the check it
   had started then depends on the platform and is not promised.
+- At a timeout the runner ends the check's process tree (Windows) or process group
+  (elsewhere). A process the check started detached, in a group of its own, is outside
+  that group and survives. Seen from the code, not tried: there is no machine but a
+  Windows one here.
+- Plans are read by `plans-check.mjs`, with its rules. It accepts a frontmatter list that
+  never closes and reads the items it finds; the assessment inherits that.
+- A writer that is stopped between taking its lock and releasing it leaves the lock file
+  beside the receipt it was writing; the next writer is refused and says so. Remove the
+  lock by hand.
+- A relative executable was resolved from the build root by reading the code, not by a
+  test: on Windows a script cannot be started without a shell, so there is nothing here to
+  try it with.
 - Two source lines of the runner are marked `// mutation-point: freshness` and
   `// mutation-point: qualifications`. They exist so that a test can switch each safeguard
   off in a copy and show that its fixture then fails. They are constants, not settings.
