@@ -26,7 +26,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandBraces, globToRegExp, readPlans } from './plans-check.mjs';
 
-export const VERSION = 'gcg-evidence 0.1.0';
+export const VERSION = 'gcg-evidence 0.2.0';
 
 // Each of these two lines exists so that a test can switch one safeguard off in a copy of this
 // file and show that its fixture then fails. They are constants, not settings.
@@ -180,8 +180,10 @@ function validateCheck(check, where, inputs) {
   onlyKeys(check, ['adapter', 'run', 'cwd', 'timeout_s', 'inputs', 'subject', 'artifact', 'builds_artifact', 'requested', 'policy'], where);
   if (!ADAPTERS.includes(check.adapter)) throw new ConfigError(`${where}.adapter: must be one of ${ADAPTERS.join(', ')}`);
   if (!SUBJECTS.includes(check.subject)) throw new ConfigError(`${where}.subject: must be one of ${SUBJECTS.join(', ')}`);
-  if (check.subject === 'artifact') relPath(check.artifact, `${where}.artifact`);
-  else if (check.artifact !== undefined) throw new ConfigError(`${where}.artifact: only a check whose subject is "artifact" names one`);
+  // A check about a file names it. So may a check that reports cases, some of which can be about
+  // a file though the check as a whole is not.
+  if (check.subject === 'artifact' || (check.adapter === 'result' && check.artifact !== undefined)) relPath(check.artifact, `${where}.artifact`);
+  else if (check.artifact !== undefined) throw new ConfigError(`${where}.artifact: only a check whose subject is "artifact", or one that reports cases, names one`);
   if (check.builds_artifact !== undefined && typeof check.builds_artifact !== 'boolean') throw new ConfigError(`${where}.builds_artifact: must be true or false`);
   if (check.requested !== undefined) plainKeys(stringMap(check.requested, `${where}.requested`), `${where}.requested`);
   const sets = strings(check.inputs ?? [], `${where}.inputs`);
@@ -215,7 +217,15 @@ function validateCheck(check, where, inputs) {
 }
 
 function validateObligation(ob, where, checks) {
-  onlyKeys(ob, ['requirement', 'owner', 'evidence', 'check', 'subject', 'artifact', 'environment'], where);
+  onlyKeys(ob, ['requirement', 'owner', 'evidence', 'check', 'cases', 'subject', 'artifact', 'environment'], where);
+  if (ob.cases !== undefined) {
+    // The cases an obligation rests on are cases its check must report and pass.
+    const check = ob.evidence === 'check' && typeof ob.check === 'string' && Object.hasOwn(checks, ob.check) ? checks[ob.check] : null;
+    if (!check || check.adapter !== 'result') throw new ConfigError(`${where}.cases: only an obligation on a check that reports cases (the "result" adapter) names them`);
+    for (const id of strings(ob.cases, `${where}.cases`, { nonEmpty: true })) {
+      if (!(check.policy?.required_cases ?? []).includes(id)) throw new ConfigError(`${where}.cases: "${id}" is not among the cases the check "${ob.check}" requires`);
+    }
+  }
   if (!(ob.requirement === null || (typeof ob.requirement === 'string' && ID.test(ob.requirement)))) throw new ConfigError(`${where}.requirement: a requirement id, or null`);
   if (!['operator', 'orchestrator'].includes(ob.owner)) throw new ConfigError(`${where}.owner: must be "operator" or "orchestrator"`);
   if (!SUBJECTS.includes(ob.subject)) throw new ConfigError(`${where}.subject: must be one of ${SUBJECTS.join(', ')}`);
@@ -225,7 +235,12 @@ function validateObligation(ob, where, checks) {
     if (ob.check !== undefined) throw new ConfigError(`${where}.check: an observation names no check`);
     if (ob.subject !== 'artifact') throw new ConfigError(`${where}.subject: an observation is about a file that was handed over, so the subject is "artifact"`);
   } else throw new ConfigError(`${where}.evidence: must be "check" or "observation"`);
-  if (ob.artifact !== undefined) relPath(ob.artifact, `${where}.artifact`);
+  if (ob.artifact !== undefined) {
+    relPath(ob.artifact, `${where}.artifact`);
+    // Evidence about a harness or the source says nothing about a file's bytes, whatever else
+    // the same check hashed.
+    if (ob.subject !== 'artifact') throw new ConfigError(`${where}.artifact: only an obligation whose subject is "artifact" names a file`);
+  }
   if (ob.environment !== undefined) plainKeys(stringMap(ob.environment, `${where}.environment`), `${where}.environment`);
 }
 
@@ -519,13 +534,19 @@ export function makeScrubber(root, names = machineNames()) {
 // What a receipt holds that a check, a person or a command line supplied. The rest is the runner's
 // own (ids, digests, times, relative paths from the contract) and is written as it is: scrubbing
 // an id would cut the receipt loose from its own folder.
-const RECEIPT_FREE_TEXT = ['command', 'environment', 'reasons', 'cases', 'qualifications', 'observation'];
+const RECEIPT_FREE_TEXT = ['command', 'environment', 'reasons', 'qualifications', 'observation'];
 
 function finalize(root, dir, receipt) {
   const scrub = makeScrubber(root);
   const clean = { ...receipt };
   for (const key of RECEIPT_FREE_TEXT) {
     if (clean[key] !== undefined && clean[key] !== null) clean[key] = scrub.deep(clean[key]);
+  }
+  // A case's id, outcome and subject are what an assessment looks it up by and are written as
+  // they are (an id the scrub would change was refused when the result was read). Only what the
+  // check said in words is scrubbed.
+  if (Array.isArray(clean.cases)) {
+    clean.cases = clean.cases.map((c) => ({ ...c, ...(c.qualifications ? { qualifications: scrub.deep(c.qualifications) } : {}), ...(c.attempts ? { attempts: scrub.deep(c.attempts) } : {}) }));
   }
   clean.scrubbed = scrub.count();
   writeJsonNew(join(dir, 'receipt.json'), clean, 'this receipt');
@@ -650,7 +671,9 @@ function readResult(dir, scrub) {
     const qualifications = isObj(c) && c.qualifications !== undefined ? c.qualifications : [];
     const attempts = isObj(c) && c.attempts !== undefined ? c.attempts : [];
     if (!isObj(c) || typeof c.id !== 'string' || c.id === '' || seen.has(c.id)) fault = 'a case has no id, or an id used twice';
+    else if (scrub.text(c.id) !== c.id) fault = `a case id has the form of a path or holds a private name (it would be written "${scrub.text(c.id)}"): give the case a plain id`;
     else if (!['pass', 'fail', 'skip'].includes(c.outcome)) fault = `case "${c.id}" has no valid outcome`;
+    else if (c.subject !== undefined && !SUBJECTS.includes(c.subject)) fault = `case "${c.id}": its subject must be one of ${SUBJECTS.join(', ')}`;
     else if (!Array.isArray(qualifications) || qualifications.some((q) => typeof q !== 'string')) fault = `case "${c.id}": qualifications must be a list of strings`;
     else if (!Array.isArray(attempts) || attempts.some((a) => !isObj(a) || !['pass', 'fail'].includes(a.outcome) || (a.note !== undefined && typeof a.note !== 'string'))) fault = `case "${c.id}": a malformed attempt`;
     const hasId = isObj(c) && typeof c.id === 'string' && c.id !== '';
@@ -658,7 +681,7 @@ function readResult(dir, scrub) {
     // A failure counts whether or not its case could be named.
     if (isObj(c) && c.outcome === 'fail') failed.push(hasId ? c.id : '(a case with no id)');
     if (fault) problem ??= fault;
-    else cases.push({ id: c.id, outcome: c.outcome, qualifications, attempts: attempts.map((a) => (a.note === undefined ? { outcome: a.outcome } : { outcome: a.outcome, note: a.note })) });
+    else cases.push({ id: c.id, outcome: c.outcome, ...(c.subject === undefined ? {} : { subject: c.subject }), qualifications, attempts: attempts.map((a) => (a.note === undefined ? { outcome: a.outcome } : { outcome: a.outcome, note: a.note })) });
   }
   if (problem) return { problem, failed, digest };
   return { environment, cases, failed, digest };
@@ -733,7 +756,7 @@ async function runCheck(root, checkId) {
   const before = fingerprintSets(root, contract, sets, { allowEmpty: false });
   // A measurement reads its file once, when it measures. Any other check on a file hashes it
   // before and after.
-  let artifactBefore = check.subject === 'artifact' && check.adapter !== 'artifact' ? hashFile(join(root, check.artifact)) : null;
+  let artifactBefore = check.artifact !== undefined && check.adapter !== 'artifact' ? hashFile(join(root, check.artifact)) : null;
 
   const started = new Date();
   const id = newId(started, checkId);
@@ -774,7 +797,7 @@ async function runCheck(root, checkId) {
   } else {
     const state = await execute(root, check, dir, id);
     after = fingerprintSets(root, contract, sets, { allowEmpty: true });
-    if (check.subject === 'artifact') artifactAfter = hashFile(join(root, check.artifact));
+    if (check.artifact !== undefined) artifactAfter = hashFile(join(root, check.artifact));
     const result = check.adapter === 'result' ? readResult(dir, makeScrubber(root)) : {};
     resultDigest = result.digest ?? null;
     [outcome, reasons] = judge(check, state, result);
@@ -788,7 +811,7 @@ async function runCheck(root, checkId) {
         const tries = c.attempts.filter((a) => a.outcome === 'fail').length;
         if (c.outcome === 'pass' && tries > 0) qualifications.push(`runner: ${c.id}: passed after ${tries} failed attempt${tries === 1 ? '' : 's'}`);
       }
-      receipt.cases = KEEP_QUALIFICATIONS ? result.cases : result.cases.map((c) => ({ id: c.id, outcome: c.outcome }));
+      receipt.cases = KEEP_QUALIFICATIONS ? result.cases : result.cases.map((c) => ({ id: c.id, outcome: c.outcome, ...(c.subject === undefined ? {} : { subject: c.subject }) }));
     }
   }
 
@@ -796,7 +819,7 @@ async function runCheck(root, checkId) {
   const stable = sets.every((name) => before[name].digest === after[name].digest);
   if (!stable) qualifications.push('runner: the inputs changed during the run');
   // Appearing or vanishing during the run is a change too.
-  if (check.adapter !== 'artifact' && check.subject === 'artifact' && !check.builds_artifact && (artifactBefore?.sha256 ?? null) !== (artifactAfter?.sha256 ?? null)) {
+  if (check.adapter !== 'artifact' && check.artifact !== undefined && !check.builds_artifact && (artifactBefore?.sha256 ?? null) !== (artifactAfter?.sha256 ?? null)) {
     qualifications.push('runner: the artifact changed during the run');
   }
   writeFileSync(join(dir, 'inputs.json'), JSON.stringify({ before: Object.fromEntries(sets.map((n) => [n, before[n].manifest])), after: Object.fromEntries(sets.map((n) => [n, after[n].manifest])) }, null, 2) + '\n');
@@ -806,7 +829,7 @@ async function runCheck(root, checkId) {
     finished: iso(finished),
     duration_ms: finished - started,
     subject: check.subject,
-    artifact: check.subject === 'artifact' ? { path: check.artifact, before: artifactBefore, after: artifactAfter } : null,
+    artifact: check.artifact !== undefined ? { path: check.artifact, before: artifactBefore, after: artifactAfter } : null,
     inputs: Object.fromEntries(sets.map((n) => [n, { before: brief(before)[n], after: brief(after)[n] }])),
     inputs_stable: stable,
     environment: { requested: check.requested ?? {}, observed, runner: runnerEnvironment() },
@@ -923,6 +946,10 @@ function validReceipt(r, name) {
   const moment = new Date(r.finished);
   if (Number.isNaN(moment.getTime()) || moment.toISOString() !== r.finished) return false;
   if (!hex(r.contract_digest) || !strList(r.reasons) || !strList(r.qualifications)) return false;
+  const isAttempt = (a) => isObj(a) && ['pass', 'fail'].includes(a.outcome) && (a.note === undefined || typeof a.note === 'string');
+  const isCase = (c) =>
+    isObj(c) && str(c.id) && ['pass', 'fail', 'skip'].includes(c.outcome) && (c.subject === undefined || SUBJECTS.includes(c.subject)) && (c.qualifications === undefined || strList(c.qualifications)) && (c.attempts === undefined || (Array.isArray(c.attempts) && c.attempts.every(isAttempt)));
+  if (r.cases !== undefined && !(Array.isArray(r.cases) && r.cases.every(isCase) && new Set(r.cases.map((c) => c.id)).size === r.cases.length)) return false;
   if (!isObj(r.output) || !Object.values(r.output).every((o) => isObj(o) && hex(o.sha256))) return false;
   if (!isObj(r.environment)) return false;
   if (r.artifact !== null && r.artifact !== undefined && !(isObj(r.artifact) && str(r.artifact.path) && hashOrNull(r.artifact.before) && hashOrNull(r.artifact.after))) return false;
@@ -1009,7 +1036,23 @@ function assessObligation(root, contract, id, runs, cache, scrub) {
   entry.earlier = earlier.map((r) => ({ id: r.id, outcome: r.outcome }));
 
   const scope = [];
-  if (check && check.subject !== ob.subject) scope.push(`the check is about ${check.subject}, the obligation about ${ob.subject}: evidence does not transfer`);
+  if (check) {
+    // A case is about what it said it was about, or else about what its check is about.
+    const reported = chosen.cases ?? [];
+    const about = (c) => c.subject ?? check.subject;
+    if (ob.cases !== undefined) {
+      for (const caseId of ob.cases) {
+        const c = reported.find((x) => x.id === caseId);
+        if (c && about(c) !== ob.subject) scope.push(`the case "${caseId}" is about ${about(c)}, the obligation about ${ob.subject}: evidence does not transfer`);
+      }
+      if (ob.subject === 'artifact' && check.artifact === undefined) scope.push('the check names no artifact, so a case about one cannot be tied to a file');
+    } else if (check.subject !== ob.subject) {
+      scope.push(`the check is about ${check.subject}, the obligation about ${ob.subject}: evidence does not transfer`);
+    } else {
+      const others = reported.filter((c) => about(c) !== ob.subject).map((c) => c.id);
+      if (others.length) scope.push(`the check also reported cases about something else (${others.slice(0, 3).join(', ')}${others.length > 3 ? ', ...' : ''}): an obligation on the whole of it rests on no one thing; name the cases it rests on`);
+    }
+  }
   const seen = check ? chosen.environment?.observed ?? {} : chosen.environment?.reported ?? {};
   const word = check ? 'observed' : 'reported';
   // The receipt holds its values scrubbed, so what the obligation requires is scrubbed the same
@@ -1052,6 +1095,13 @@ function assessObligation(root, contract, id, runs, cache, scrub) {
   if (check && chosen.inputs_stable === false) stale.push('the inputs changed during the run: the receipt is about no one state of the tree');
   if (check && check.adapter !== 'artifact' && !check.builds_artifact && chosen.artifact && (chosen.artifact.before?.sha256 ?? null) !== (chosen.artifact.after?.sha256 ?? null)) {
     stale.push('the artifact changed, appeared or vanished during a run that does not build it');
+  }
+  // Evidence about a file is about bytes that were hashed. A run that found no file to hash, or a
+  // case the receipt does not hold, is evidence about nothing.
+  if (check && ob.subject === 'artifact' && !scope.length && !chosen.artifact?.after?.sha256) stale.push('the receipt hashed no file, so it is evidence about none');
+  if (check && ob.cases !== undefined) {
+    const missing = ob.cases.filter((caseId) => !(chosen.cases ?? []).some((c) => c.id === caseId));
+    if (missing.length) stale.push(`the receipt does not hold the case${missing.length === 1 ? '' : 's'} ${missing.join(', ')}`);
   }
   if (ob.artifact !== undefined) {
     const now = hashFile(join(root, ob.artifact));
@@ -1275,7 +1325,21 @@ async function main(argv) {
     if (!existsSync(root) || !statSync(root).isDirectory()) throw new ConfigError('--root is not a folder');
     if (command === 'run') {
       const { receipt, exitCode } = await runCheck(root, name);
-      const text = `${receipt.outcome}  ${receipt.check}  ${receipt.reasons.join('; ')}\nreceipt .gcg/runs/${receipt.id}/receipt.json`;
+      // What the check printed is shown, as it would be had it been run by hand: a line that
+      // qualifies a pass must not end up only in a log nobody opens. The end of it, when long.
+      const shown = [];
+      for (const log of ['stdout.log', 'stderr.log']) {
+        let lines = [];
+        try {
+          lines = readFileSync(join(root, '.gcg', 'runs', receipt.id, log), 'utf8').replace(/\r?\n$/, '').split(/\r?\n/);
+        } catch {
+          // an artifact check has no log
+        }
+        if (lines.length === 1 && lines[0] === '') continue;
+        if (lines.length > 200) shown.push(`[${log}: the last 200 of ${lines.length} lines; all of it is in .gcg/runs/${receipt.id}/${log}]`);
+        shown.push(...lines.slice(-200));
+      }
+      const text = `${shown.length ? `${shown.join('\n')}\n` : ''}${receipt.outcome}  ${receipt.check}  ${receipt.reasons.join('; ')}\nreceipt .gcg/runs/${receipt.id}/receipt.json`;
       if (exitCode === 2) say({ error: receipt.reasons.join('; '), receipt }, text);
       else say(receipt, text);
       return exitCode;

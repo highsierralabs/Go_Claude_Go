@@ -33,6 +33,11 @@ Whatever the role, the brief says:
 - **Incidents go in the report.** Anything that went wrong with the run itself (a tool that
   failed for no fault of the work, a process found left running, work lost and redone),
   under its own heading.
+- **With the evidence harness** (`evidence-harness.md`). The registered checks the task
+  may run through the runner, by id, and the command; that each receipt's id goes in the
+  report; that a check which fails or is inconclusive is reported as that, never run
+  again for a better receipt without a change; and that it writes nothing under `.gcg/`
+  itself. Its receipts are evidence of what it ran, not a substitute for your own run.
 - **What to report.** What was done; each check run and its result; what was looked at and
   what was seen; what was **not** verified; surprises; defects found in other tasks' paths;
   incidents. Evidence, not adjectives.

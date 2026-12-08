@@ -72,6 +72,19 @@ test('release checks outside the gate are named in the design, section 10 and th
   assert.match(read('assets/run-log-template.md'), /^\| Release checks \|/m, 'the closeout table has the row');
 });
 
+test('the evidence harness is asked for, not assumed, and says it blocks nothing', () => {
+  // The harness is a pilot. A run that was not asked to use it must be able to pass it over, and
+  // one that was must not take a receipt for more than it is.
+  const skillText = read('SKILL.md');
+  assert.match(skillText, /\*\*The evidence harness, only when asked for\.\*\* If the brief or the local notes ask for\s+it/, 'section 3: opt-in');
+  assert.match(skillText, /observe mode, it blocks nothing and\s+replaces none of the checks, reviews or reports below/, 'section 3: what it is not');
+  assert.match(skillText, /an executor's does not stand in for yours/, 'section 6: a receipt is not your own run');
+  const reference = read('references/evidence-harness.md');
+  assert.match(reference, /^## Using it in a build$/m, 'the reference says how to use it');
+  assert.match(reference, /An assessment\s+in observe mode never authorizes a release/, 'the reference: observe mode');
+  assert.ok(files.includes('scripts/gcg-evidence.mjs'), 'the runner is where the reference says to copy it from');
+});
+
 test('plain ASCII plus the section sign, LF line endings', () => {
   // The section sign is how the builds cite architecture.md, so the references use it.
   for (const file of files) {

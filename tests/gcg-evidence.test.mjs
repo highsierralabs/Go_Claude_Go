@@ -1,8 +1,9 @@
-// Tests for the evidence harness runner, harness/gcg-evidence.mjs.   node --test tests/
+// Tests for the evidence harness runner, the skill's scripts/gcg-evidence.mjs.   node --test tests/
 //
-// Written from harness/evidence-harness.md (the authority) and the harness proposal's
-// fixture table F01-F22, without reading the runner. F10, F11 and F12 belong to a later
-// unit and are not here. Each test assembles a build in a temp folder: the runner and
+// The first 45 were written from the skill's references/evidence-harness.md (the authority) and
+// the harness proposal's fixture table F01-F22, without reading the runner. F10, F11 and F12 belong
+// to a later unit and are not here. The bundled-file rules for the runner, the reference and the
+// templates are in skill.test.mjs. Each test assembles a build in a temp folder: the runner and
 // plans-check.mjs in scripts/, the helpers in tests/fixtures/gcg-evidence/ as checks/,
 // a contract, a design file and a plan, then runs the runner with --root and --json.
 import assert from 'node:assert/strict';
@@ -30,8 +31,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..');
-const RUNNER = join(repo, 'harness', 'gcg-evidence.mjs');
-const PLANS_CHECK = join(repo, '.claude', 'skills', 'go-claude-go', 'scripts', 'plans-check.mjs');
+const SKILL = join(repo, '.claude', 'skills', 'go-claude-go');
+const RUNNER = join(SKILL, 'scripts', 'gcg-evidence.mjs');
+const PLANS_CHECK = join(SKILL, 'scripts', 'plans-check.mjs');
 const FIXTURES = join(here, 'fixtures', 'gcg-evidence');
 const HEX64 = /^[0-9a-f]{64}$/;
 const T = { timeout: 60000 };
@@ -1267,8 +1269,8 @@ describe('gcg-evidence: reconciliation', () => {
   });
 
   test('the templates are a valid contract and a valid open-items file, and the runner is not among the inputs', T, () => {
-    const template = JSON.parse(readFileSync(join(repo, 'harness', 'evidence-contract-template.json'), 'utf8'));
-    const items = readFileSync(join(repo, 'harness', 'open-items-template.json'), 'utf8');
+    const template = JSON.parse(readFileSync(join(SKILL, 'assets', 'evidence-contract-template.json'), 'utf8'));
+    const items = readFileSync(join(SKILL, 'assets', 'open-items-template.json'), 'utf8');
     const files = { '.gcg/open-items.json': items, 'src/main.js': '// the product\n', 'tests/a.test.js': '// a test\n', 'package.json': '{}\n' };
     return withBuild({ contract: template, files }, async (root) => {
       const s = await gcg(root, 'status');
@@ -1280,6 +1282,45 @@ describe('gcg-evidence: reconciliation', () => {
       assert.equal(ob((await gcg(root, 'status')).json, 'gate-green').applicability, 'current', 'replacing the runner does not make a receipt stale');
       put(root, 'scripts/gate.mjs', 'console.log("another gate");\n');
       assert.equal(ob((await gcg(root, 'status')).json, 'gate-green').applicability, 'stale', 'the control: the gate script is an input');
+    });
+  });
+
+  test('a build set up as the reference says keeps every file owned, the receipts kept at a release included', T, async () => {
+    // The reference's "Setting up" steps 2 to 4: the generated folders ignored, the two records
+    // RUN's, docs/verification/** the release task's. Checked by the build's own plans-check.
+    const planOwning = (id, owns) => ['---', `id: ${id}`, 'title: A task', 'status: done', 'depends_on: []', `owns: ${owns}`, 'reads: [architecture.md]', 'updated: 2026-12-08', '---', '', `# ${id}`, ''].join('\n');
+    const setUp = (releaseOwns) => ({
+      '.gitignore': '.gcg/runs/\n.gcg/assessments/\n',
+      'plans/README.md': '---\nowns: [architecture.md, docs/RUN_LOG.md, docs/notes.md, .gitignore, plans/README.md, .gcg/contract.json, .gcg/open-items.json]\n---\n\n# Plans\n',
+      'plans/T00-foundation.md': planOwning('T00-foundation', '[scripts/**, src/**, checks/**, package-lock.json]'),
+      'plans/T01-release.md': planOwning('T01-release', releaseOwns),
+      '.gcg/open-items.json': readFileSync(join(SKILL, 'assets', 'open-items-template.json'), 'utf8'),
+    });
+    const unowned = (root) => start(root, ['--unowned'], { script: join(root, 'scripts', 'plans-check.mjs'), json: false }).done;
+    // The reference's "At the release", steps 2 to 5, with two required checks (review 6.4, 6.5):
+    // each receipt kept under its run's id, the closeout written, and the status still the same.
+    const two = () => contract({ checks: { unit: passCheck(), gate: passCheck() } });
+    const releaseOnce = async (root) => {
+      await new Promise((resolve) => spawn('git', ['init', '-q'], { cwd: root, stdio: 'ignore' }).on('close', resolve));
+      const ran = [await runCheck(root, 'unit', 0), await runCheck(root, 'gate', 0)];
+      const a = await assessOk(root);
+      assert.deepEqual([...a.receipts].sort(), ran.map((r) => r.id).sort());
+      for (const id of a.receipts) put(root, `docs/verification/v1.0.0/${id}.json`, readFileSync(join(runsDir(root), id, 'receipt.json')));
+      put(root, `docs/verification/v1.0.0/${a.id}.json`, readFileSync(join(root, '.gcg', 'assessments', `${a.id}.json`)));
+      assert.equal(readdirSync(join(root, 'docs', 'verification', 'v1.0.0')).length, 3, 'two receipts and the assessment, none over another');
+      put(root, 'docs/RUN_LOG.md', '# run log\n\n## Closeout\n\nThe assessment table goes here.\n');
+      const after = await gcg(root, 'status');
+      assert.equal(after.json.decision, 'ready', `the closeout and the kept evidence are not inputs: ${JSON.stringify(after.json.blockers)}`);
+      return unowned(root);
+    };
+    await withBuild({ contract: two(), files: setUp('[docs/verification/**]') }, async (root) => {
+      const check = await releaseOnce(root);
+      assert.equal(check.code, 0, check.why);
+    });
+    await withBuild({ contract: two(), files: setUp('[]') }, async (root) => {
+      const check = await releaseOnce(root);
+      assert.equal(check.code, 1, 'the control: without an owner the kept receipts are reported');
+      assert.match(check.out, /docs\/verification\/v1\.0\.0\//);
     });
   });
 
@@ -2089,33 +2130,148 @@ describe('gcg-evidence: review round 5', { concurrency: 4 }, () => {
   });
 });
 
-describe("gcg-evidence: the staged files meet the skill's bundled-file rules", () => {
-  const harness = join(repo, 'harness');
-  const walk = (dir, base = '') =>
-    readdirSync(dir).flatMap((name) => {
-      const full = join(dir, name);
-      const rel = base ? `${base}/${name}` : name;
-      return statSync(full).isDirectory() ? walk(full, rel) : [rel];
-    });
-  const files = walk(harness);
+// One command can test two things (the replay's input scenarios drove the packed file and a
+// development harness). A case may say what it was about; an obligation names the cases it
+// rests on, and each must be about what the obligation is about.
+describe('gcg-evidence: cases that carry their own subject', { concurrency: 4 }, () => {
+  const applies = async (root, id) => ob(await assessOk(root), id).applicability;
+  const MIXED = RESULT([
+    { id: 'page-menu', outcome: 'pass', subject: 'artifact' },
+    { id: 'page-new', outcome: 'pass', subject: 'artifact' },
+    { id: 'camera-orbit', outcome: 'pass', subject: 'harness' },
+    { id: 'lint', outcome: 'pass' },
+  ]);
+  const ALL = ['page-menu', 'page-new', 'camera-orbit', 'lint'];
+  const inputCheck = (extra = {}) => resultCheck('specs/input.json', { required_cases: ALL }, { subject: 'harness', artifact: 'dist/app.html', ...extra });
+  const files = { 'dist/app.html': '<html>a</html>\n', 'specs/input.json': spec(MIXED) };
 
-  test('plain ASCII plus the section sign, LF line endings', () => {
-    assert.ok(files.includes('gcg-evidence.mjs'), 'the runner is staged');
-    for (const file of files) {
-      const text = readFileSync(join(harness, file), 'utf8');
-      for (let i = 0; i < text.length; i++) {
-        const c = text.charCodeAt(i);
-        const ok = c === 10 || (c >= 32 && c < 127) || c === 0xa7;
-        assert.ok(ok, `${file}: character U+${c.toString(16).padStart(4, '0')} at offset ${i}`);
-      }
-    }
+  test('an obligation rests on the cases it names, each about what the obligation is about', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { input: inputCheck() },
+          obligations: {
+            page: obligation('input', { subject: 'artifact', artifact: 'dist/app.html', cases: ['page-menu', 'page-new'] }),
+            camera: obligation('input', { subject: 'harness', cases: ['camera-orbit', 'lint'] }),
+            'camera-as-product': obligation('input', { subject: 'artifact', cases: ['camera-orbit'] }),
+            whole: obligation('input', { subject: 'harness' }),
+          },
+          requires: ['page', 'camera'],
+        }),
+        files,
+      },
+      async (root) => {
+        const r = await runCheck(root, 'input', 0);
+        assert.equal(r.cases.find((c) => c.id === 'page-menu').subject, 'artifact', 'the receipt keeps what each case said it was about');
+        assert.equal(r.cases.find((c) => c.id === 'lint').subject, undefined, 'a case that says nothing is about what the check is about');
+        // Review 6.14: the hashes themselves, before and after, not only the path.
+        assert.equal(r.artifact.path, 'dist/app.html');
+        assert.equal(r.artifact.before.sha256, sha256('<html>a</html>\n'), 'the file is hashed before the run though the check as a whole is about a harness');
+        assert.equal(r.artifact.after.sha256, sha256('<html>a</html>\n'), 'and after it');
+        let a = await assessOk(root);
+        assert.equal(ob(a, 'page').applicability, 'current', JSON.stringify(ob(a, 'page').reasons));
+        assert.equal(ob(a, 'camera').applicability, 'current', JSON.stringify(ob(a, 'camera').reasons));
+        assert.equal(ob(a, 'camera-as-product').applicability, 'out_of_scope', 'a harness case offered for the product');
+        assert.equal(ob(a, 'whole').applicability, 'out_of_scope', 'the whole of a mixed check is about no one thing');
+        assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+        put(root, 'dist/app.html', '<html>b</html>\n');
+        a = await assessOk(root);
+        assert.equal(ob(a, 'page').applicability, 'stale', 'the page cases were about the other bytes');
+        assert.equal(ob(a, 'camera').applicability, 'current', 'the camera cases were never about the file');
+      },
+    ));
+
+  // Review round 6 (Codex, gpt-6.2-astra, on this block's code and the skill's new text).
+  test('6.1: a case about a file that was never there to hash is not current evidence about it', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { input: inputCheck({ artifact: 'dist/missing.html' }) }, obligations: { page: obligation('input', { subject: 'artifact', cases: ['page-menu'] }) } }),
+        files: { 'specs/input.json': spec(MIXED) },
+      },
+      async (root) => {
+        const r = await runCheck(root, 'input', 0);
+        assert.equal(r.artifact.after, null);
+        assert.equal(await applies(root, 'page'), 'stale');
+      },
+    ));
+
+  test('6.2: a case id is kept as the check wrote it, so one the scrub would change is a malformed result', T, () => {
+    const id = ['', 'menu', 'open'].join('/');
+    return withBuild(
+      { contract: contract({ checks: { routes: resultCheck('specs/routes.json', { required_cases: [id] }, { subject: 'source' }) } }), files: { 'specs/routes.json': spec(RESULT([{ id, outcome: 'pass', subject: 'harness' }])) } },
+      async (root) => {
+        const r = await runCheck(root, 'routes', 1);
+        assert.equal(r.outcome, 'inconclusive');
+        assert.equal(await applies(root, 'routes-ok'), 'current', 'nothing is out of date; the outcome is what blocks');
+        assert.equal((await assessOk(root)).eligible, false);
+      },
+    );
   });
 
-  test('nothing names a home folder, a drive or a private address', () => {
-    const patterns = [/[A-Za-z]:\\/, /\/Users\/[A-Za-z]/, /\/home\/[a-z]/, /\b100\.\d+\.\d+\.\d+\b/, /\.ts\.net\b/];
-    for (const file of files) {
-      const text = readFileSync(join(harness, file), 'utf8');
-      for (const re of patterns) assert.doesNotMatch(text, re, `${file} matches ${re}`);
-    }
+  test('6.3: only an obligation about a file may name one', T, () =>
+    withBuild({ contract: contract({ checks: { input: inputCheck() }, obligations: { camera: obligation('input', { subject: 'harness', cases: ['camera-orbit'], artifact: 'dist/app.html' }) } }), files }, async (root) => {
+      expectError(await gcg(root, 'status'), 'an artifact on an obligation about a harness');
+    }));
+
+  test('6.7: what a check printed is shown when it is run, not only kept in a log', T, () =>
+    withBuild({ contract: contract({ checks: { gate: proc(['checks/exit.mjs', '0', 'GPU skipped: the software rasteriser was used']) } }) }, async (root) => {
+      const r = await start(root, ['run', 'gate'], { json: false }).done;
+      assert.equal(r.code, 0, r.why);
+      assert.match(r.out, /GPU skipped: the software rasteriser was used/, 'the line that qualifies the pass reaches the terminal');
+      assert.match(r.out, /^pass {2}gate/m, 'and the runner\'s own line is still there');
+    }));
+
+  test('6.12: a receipt whose cases repeat an id or hold a malformed attempt is invalid', T, () =>
+    withBuild({ contract: contract({ checks: { a: inputCheck(), b: inputCheck() }, obligations: { 'a-ok': obligation('a', { subject: 'harness', cases: ['lint'] }), 'b-ok': obligation('b', { subject: 'harness', cases: ['lint'] }) } }), files }, async (root) => {
+      const a = await runCheck(root, 'a', 0);
+      const b = await runCheck(root, 'b', 0);
+      const edit = (id, change) => {
+        const file = join(runsDir(root), id, 'receipt.json');
+        const doc = JSON.parse(readFileSync(file, 'utf8'));
+        change(doc);
+        writeFileSync(file, JSON.stringify(doc));
+      };
+      edit(a.id, (doc) => doc.cases.push({ ...doc.cases[0] }));
+      edit(b.id, (doc) => (doc.cases[0].attempts = 'bad'));
+      assert.deepEqual([...(await assessOk(root)).invalid_receipts].sort(), [a.id, b.id].sort());
+    }));
+
+  test('a case about a file needs the check to name the file', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { input: resultCheck('specs/input.json', { required_cases: ALL }, { subject: 'harness' }) }, obligations: { page: obligation('input', { subject: 'artifact', cases: ['page-menu'] }) } }),
+        files,
+      },
+      async (root) => {
+        await runCheck(root, 'input', 0);
+        assert.equal(await applies(root, 'page'), 'out_of_scope');
+      },
+    ));
+
+  test('a case with a subject that is not one is a malformed result', T, () =>
+    withBuild(
+      { contract: contract({ checks: { input: resultCheck('specs/odd.json', { required_cases: ['a'] }) } }), files: { 'specs/odd.json': spec(RESULT([{ id: 'a', outcome: 'pass', subject: 'phone' }])) } },
+      async (root) => assert.equal((await runCheck(root, 'input', 1)).outcome, 'inconclusive'),
+    ));
+
+  test('an obligation can name only cases its check requires, and only for a check that reports cases', T, async () => {
+    const variants = {
+      'a case the policy does not require': contract({ checks: { input: inputCheck() }, obligations: { page: obligation('input', { subject: 'artifact', cases: ['page-other'] }) } }),
+      'no case at all': contract({ checks: { input: inputCheck() }, obligations: { page: obligation('input', { subject: 'artifact', cases: [] }) } }),
+      'cases on a check that reports none': contract({ obligations: { 'unit-ok': obligation('unit', { cases: ['a'] }) } }),
+      'cases on an observation': contract({ obligations: { phone: observation({ cases: ['a'] }) } }),
+      'an artifact named by a process check about the source': contract({ checks: { unit: passCheck({ artifact: 'dist/app.html' }) } }),
+    };
+    for (const [name, c] of Object.entries(variants)) await withBuild({ contract: c, files }, async (root) => expectError(await gcg(root, 'status'), name));
   });
+
+  test('a receipt whose cases are not cases is invalid', T, () =>
+    withBuild({ contract: contract({ checks: { input: inputCheck() }, obligations: { page: obligation('input', { subject: 'artifact', cases: ['page-menu'] }) } }), files }, async (root) => {
+      const r = await runCheck(root, 'input', 0);
+      const file = join(runsDir(root), r.id, 'receipt.json');
+      const doc = JSON.parse(readFileSync(file, 'utf8'));
+      doc.cases = { 'page-menu': 'pass' };
+      writeFileSync(file, JSON.stringify(doc));
+      assert.deepEqual((await assessOk(root)).invalid_receipts, [r.id]);
+    }));
 });

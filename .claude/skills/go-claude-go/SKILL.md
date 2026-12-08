@@ -169,6 +169,12 @@ written, so that the design is the first thing in its history.
    Only the orchestrator edits RUN's files and commits them, with `RUN: ` subjects. With
    that list in place `node scripts/plans-check.mjs --unowned` passes only when every
    file has exactly one owner, and it belongs in the gate.
+
+   **The evidence harness, only when asked for.** If the brief or the local notes ask for
+   it, read `references/evidence-harness.md` and do its "Setting up" steps here. It is a
+   pilot that records which checks ran and on what: observe mode, it blocks nothing and
+   replaces none of the checks, reviews or reports below. Without that request, pass over
+   every mention of it in this file.
 6. **First commits**, by path, never `git add -A`, `git add .` or `git commit -a`. Where
    `adopt.sh`'s printed next steps differ from this list, this list wins.
    - `.gitignore` and `.gitattributes` together, as a commit of their own (baseline
@@ -289,6 +295,10 @@ alone, plan by plan; the checks below still apply.
 - **Check before you commit.** A report is a claim. Run the task's check yourself, look at
   what was built the way a user would meet it, then commit that plan's owned paths with a
   subject that opens with its id. Run the whole gate over the tree after each wave.
+- **With the evidence harness:** write its contract when the foundation task is done, and
+  from then on run each registered check through the runner wherever this section has
+  you run one (`references/evidence-harness.md`). A receipt records what ran and on what.
+  It does not stand in for looking, and an executor's does not stand in for yours.
 - **Carry what was learned into `AGENTS.md`.** Executors do not edit it (it is RUN's, and
   several of them would collide). They write what they found under Surprises in their
   plan; when you commit a task, move what the next task needs to know into `AGENTS.md`.
@@ -441,7 +451,9 @@ Then you, as orchestrator:
 1. **Design drift.** Run `git diff <slug>-design-1 -- architecture.md` and summarise it in
    the run log: approved changes by their `DC` id, and the starting values that moved.
 2. Fill in the run log's closeout and set "Who commits" in the profile to commits on
-   request from here on: the standing request ends with the release. Commit both.
+   request from here on: the standing request ends with the release. Commit both. With
+   the evidence harness, first do the steps its reference lists under "At the release";
+   its table adds to the closeout and replaces none of it.
 3. Run the gate and the release checks over the committed tree, and tag that commit
    `<slug>-v1.0.0`, annotated.
 4. **Delivery.** With a private remote: `git push --follow-tags`. With local only: no
@@ -466,7 +478,7 @@ End with a report to the operator, short enough to read on a phone:
 A run can stop: a model limit, a closed session, a reboot. To pick one up, read this file,
 then in the build folder `docs/RUN_LOG.md`, `AGENTS.md`, `architecture.md`,
 `plans/README.md` and the frontmatter and Progress of each plan, then `git status` and
-`git log`. Classify anything uncommitted before new work starts (baseline rule 13): a
+`git log` (and, once an evidence contract exists, `node scripts/gcg-evidence.mjs status`). Classify anything uncommitted before new work starts (baseline rule 13): a
 task's work in flight, a forgotten artifact, or a stray file. Check that no other session
 is still working in the tree before you start anything: two orchestrators in one tree
 launch duplicate work and collide on commits. Add a row under "Resumptions" in the run log

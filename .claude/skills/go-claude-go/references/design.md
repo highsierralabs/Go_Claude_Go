@@ -54,7 +54,11 @@ evidence tags in use.
    what it covers: a release needs the gate and each of these, and the closeout reports
    each by name. A gate that shortens the output of its members keeps every line that
    qualifies a pass (a retry, a fallback, a skipped case): a pass that hides how it passed
-   reads as more than it is.
+   reads as more than it is. When the build uses the evidence harness, each requirement's
+   row also says what kind of evidence it will have, what the evidence must be about and
+   in what environment, and which requirements will have no receipt
+   (`evidence-harness.md`, "In the design"). The operator approves that table with the
+   rest; the commands are bound to it when the foundation task has built them.
 7. **What is agreed.** See below.
 8. **Task decomposition.** A table: task id, plan, owned paths, needs. Then the order,
    as a line such as `T00 -> T01, T02 -> T03 .. T07 (in parallel) -> T08 -> T09`. Say which

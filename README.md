@@ -37,8 +37,10 @@ reshaped system design is yours.
 | `.claude/skills/go-claude-go/references/design.md` | How to write `architecture.md`, its "What is agreed" section and `AGENTS.md`; the governance profile values |
 | `.claude/skills/go-claude-go/references/plans.md` | How to split the work, and the plan-file rules that go into each build's `AGENTS.md` |
 | `.claude/skills/go-claude-go/references/briefs.md` | What every subagent brief must carry |
-| `.claude/skills/go-claude-go/assets/` | The plan skeleton and the run-log skeleton copied into each build |
+| `.claude/skills/go-claude-go/assets/` | The plan skeleton and the run-log skeleton copied into each build; the evidence harness's two templates |
 | `.claude/skills/go-claude-go/scripts/plans-check.mjs` | Copied into each build: plans parse, dependencies resolve, and every path has exactly one owner (a plan, or RUN for the run's own files) |
+| `.claude/skills/go-claude-go/references/evidence-harness.md` | The evidence harness, a pilot a build uses only when its brief asks: how to set it up and use it, and the reference for its runner |
+| `.claude/skills/go-claude-go/scripts/gcg-evidence.mjs` | The harness's runner, copied into a build that uses it: a receipt for each registered check that ran, and an assessment of whether that evidence still applies. Observe mode only: it blocks nothing |
 | `tests/` | Tests for the script and for the skill's own consistency |
 | `docs/GOVERNANCE.md` | This repository's git governance profile |
 

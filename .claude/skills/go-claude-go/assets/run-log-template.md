@@ -89,6 +89,7 @@ None so far.
 | Release tag | `slug-v1.0.0` |
 | Gate | the command and its result over the release commit |
 | Release checks | each check the design lists outside the gate, by its command, and its result over the release commit |
+| Evidence assessment | with the evidence harness only: the assessment's id and decision. Observe mode: it authorized nothing |
 | Usage at finish | |
 | Tools installed on the machine | |
 

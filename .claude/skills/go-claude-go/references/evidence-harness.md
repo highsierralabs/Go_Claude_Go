@@ -1,9 +1,8 @@
 # The evidence harness
 
-Status: Unit 1 of the harness proposal (version 0.2). Observe mode only. Staged in
-`harness/`, outside the skill folder, so the installed skill does not change until the
-harness is adopted; the files move into the skill folder then, unchanged. Not yet used in
-any build.
+Read this when a build uses the evidence harness (SKILL.md section 3 says when). It is a
+pilot: observe mode only, replayed on one finished build, not yet used through a live
+one. Start with "Using it in a build"; the rest is the reference for each part.
 
 A build that opts in records which checks ran, on what, and whether that evidence still
 applies. The runner writes receipts; an assessment reads them. Neither judges whether a
@@ -11,12 +10,110 @@ test is a good test: a receipt supports only its recorded subject and scope.
 
 What it does not do in this version: block anything, authorize anything, record
 exceptions, or dispose of policy changes (those arrive with enforcement). An assessment
-in observe mode never authorizes a release.
+in observe mode never authorizes a release. Everything else in SKILL.md stands as it is:
+the gate, the release checks, your own run of a task's check, the review rounds and the
+closeout are not replaced by a receipt.
 
-Contents: [Files](#files) | [Commands](#commands) | [The contract](#the-contract) |
-[Fingerprints](#fingerprints) | [Running a check](#running-a-check) |
-[The receipt](#the-receipt) | [Human observations](#human-observations) |
-[Open items](#open-items) | [The assessment](#the-assessment) | [Limits](#limits)
+Contents: [Using it in a build](#using-it-in-a-build) | [Files](#files) |
+[Commands](#commands) | [The contract](#the-contract) | [Fingerprints](#fingerprints) |
+[Running a check](#running-a-check) | [The receipt](#the-receipt) |
+[Human observations](#human-observations) | [Open items](#open-items) |
+[The assessment](#the-assessment) | [Limits](#limits)
+
+## Using it in a build
+
+**Setting up** (SKILL.md section 3, with the plan tooling). Each step is small and each
+has bitten once already:
+
+1. Copy `scripts/gcg-evidence.mjs` from the skill folder to the build's
+   `scripts/gcg-evidence.mjs`, beside `scripts/plans-check.mjs`. It is the foundation
+   task's file, committed with the plan tooling.
+2. Add `.gcg/runs/` and `.gcg/assessments/` to `.gitignore`. They are generated.
+3. Add `.gcg/contract.json` and `.gcg/open-items.json` to RUN's `owns` list in
+   `plans/README.md`. Only the orchestrator writes them.
+4. When the release task's plan is written, put `docs/verification/**` in its `owns`
+   list. Without an owner the receipts kept at the release fail `plans-check --unowned`,
+   in the gate, at the worst moment.
+5. Copy `assets/open-items-template.json` to `.gcg/open-items.json`. The contract comes
+   later (below); until it exists the runner refuses every command, which is right.
+
+**In the design** (SKILL.md sections 4 and 5). The operator approves obligations, not
+commands: the checks do not exist yet. In the Verification section of `architecture.md`,
+beside each requirement's check, say what kind of evidence it will have (a check that
+reports cases, a plain command, a measured file, a person's report), what the evidence
+must be about (the source, a development harness, the product file) and in what
+environment. Say which requirements will have no receipt and stay with the manual
+procedure: partial coverage is expected, and the assessment prints the list. This table
+is part of the design that is tagged; `architecture.md` stays the authority, and the
+contract may repeat requirement ids but never requirement text.
+
+**When the foundation task is done** (SKILL.md section 6), write `.gcg/contract.json`
+from `assets/evidence-contract-template.json`: one check per command the design named, one
+obligation per row of the design's table **that will have a receipt**, and under
+`boundaries.release.requires` the obligations a release needs, which include the gate and
+every release check. A requirement the table leaves to the manual procedure gets no
+obligation: that is how the assessment comes to list it as not covered, and an obligation
+written for it would list it as covered. Have the foundation task make the checks that
+matter write a result file, with a case per thing tested and, where one command tests two
+things, each case's `subject`: a plain command's receipt says only that it exited 0. Give
+a case a plain id (`menu-open`, not a path). Leave out of every input set the runner, the
+run log and `docs/verification/`: none of them changes what a check does, and the last two
+change at the release. Run `status` once: it validates the contract and should show every
+obligation `not_run`. Commit the contract as RUN's. This is a technical step, yours to
+take; it is logged, not put to the operator.
+
+**While building.** Run a registered check through the runner wherever this skill already
+has you run it: your own run of a task's check before you commit, the gate after a wave,
+the release checks. The runner prints what the check printed (the last 200 lines of a
+long one) and then its own line. Read the check's lines as you would have without the
+runner: a line that qualifies a pass (a retry, a fallback, a skipped case) is still yours
+to notice and to write down, and a plain command's receipt does not hold it. An executor
+may run a registered check through the runner too and
+give the receipt's id in its report; that receipt does not stand in for your own run. A
+check that fails or is inconclusive is recorded as that: do not delete a run folder, do
+not run again in the hope of a better receipt without fixing something, and do not edit a
+receipt. When the operator tests something by hand, run `record` as you hand the file
+over and `record --report` when they answer, with `--source` naming the place in the run
+log where their words are.
+
+**When something changes.** A changed check or policy shows as `stale` until the check is
+run again. If the change is to a number or a method that is yours to settle (SKILL.md
+section 7), record the decision where you record any other and run the check again. If it
+is to something under "What is agreed", it is a design change request like any other
+(SKILL.md section 8); the contract changes after the operator answers, not before. An
+uncertainty that bears on a requirement or the release goes in `.gcg/open-items.json`,
+with what would resolve it; a passing debugging hunch does not.
+
+**At the release** (SKILL.md section 10). In this order, inside that section's step 2:
+
+1. With the tree quiet and the release file in place, run `status`. For each obligation
+   on a check that is not `current`, run the check. For an observation that is not
+   `current` there is nothing to run: hand the file over again and record the new report,
+   or leave it and name it under "Not verified, and why".
+2. Run `assess --boundary release`. Put its table in the run log's closeout under
+   "Verified, and how", and say there that the assessment is observe mode and covers only
+   the requirements it lists; write the rest of that section as before. A decision of
+   `blocked` does not stop the release in this version, and does not excuse it either:
+   each blocker is either fixed or named in "Not verified, and why".
+3. Keep the evidence. For each run id the assessment lists under `receipts`, copy
+   `.gcg/runs/<run id>/receipt.json` to `docs/verification/<release tag>/<run id>.json`:
+   every receipt is called `receipt.json` where it lies, so each copy takes its run's id
+   as its name. Copy `.gcg/assessments/<assessment id>.json` beside them under its own
+   name. The logs stay behind in the ignored folder.
+4. Commit the closeout and the kept evidence, as step 2 of that section says.
+5. After the gate and the release checks of that section's step 3, which you run through
+   the runner like any other, run `status` once more. It must say what the assessment
+   said: the newer receipts are on the same inputs. If something is now `stale`, the
+   closeout commit changed an input (the run log or `docs/verification/` is in an input
+   set): take it out of the set, and do steps 1 to 4 again before the tag.
+
+**On resuming** (SKILL.md section 11). Once the contract exists, run `status` after
+reading the run log and the plans. It rebuilds what is current, stale and unrun from the
+disk, not from memory. Before the contract exists `status` only says that there is none.
+
+**For the pilot.** Note in the run log's Incidents table anything the harness cost or got
+wrong: a receipt that went stale for no good reason, a check run twice only for the
+runner, a refusal you had to work round. That record is what the pilot is for.
 
 ## Files
 
@@ -29,8 +126,10 @@ In a build (paths from the build root):
 | `.gcg/open-items.json` | unresolved questions that affect a decision; optional | RUN | yes |
 | `.gcg/runs/<run-id>/` | one folder per run: the receipt and its supporting output | generated | no (ignored) |
 | `.gcg/assessments/<id>.json` | one file per assessment | generated | no (ignored) |
+| `docs/verification/<release tag>/` | the receipts and the assessment kept at a release | the release task | yes |
 
-Templates: `evidence-contract-template.json`, `open-items-template.json`.
+Templates, in the skill folder: `assets/evidence-contract-template.json` and
+`assets/open-items-template.json`.
 
 Every path written in a contract, an open-items file or a command line is relative to the
 build root, with forward slashes, no `..` segment and no backslash. A path that breaks
@@ -130,7 +229,7 @@ optional. See [Fingerprints](#fingerprints).
 | `timeout_s` | `process`, `result` | a number above 0, at most 2147483 (what a timer can hold) |
 | `inputs` | `process`, `result` (not empty); optional for `artifact` | names from `inputs` |
 | `subject` | yes | what the check is about: `source` (the tree), `harness` (a development harness) or `artifact` (a product file) |
-| `artifact` | when `subject` is `artifact` | the file |
+| `artifact` | when `subject` is `artifact`; allowed for any `result` check | the file. A check that reports cases may name one though it is not about a file as a whole, for the cases that are |
 | `builds_artifact` | no | `true` when the check itself writes the artifact |
 | `requested` | no | settings asked for, strings under plain names; recorded as requested, never as observed |
 | `policy` | no | by adapter, below |
@@ -150,8 +249,9 @@ optional. See [Fingerprints](#fingerprints).
 | `owner` | yes | `operator` or `orchestrator`: whose it is to change. Recorded, not enforced, in this version |
 | `evidence` | yes | `check` or `observation` (a person's report) |
 | `check` | when `evidence` is `check` | a check id |
+| `cases` | no; only for a `result` check | the cases the obligation rests on, each one of the check's `required_cases`. Use it when one command tests more than one thing |
 | `subject` | yes | what the evidence must be about: `source`, `harness` or `artifact`. For an observation it is `artifact`: a person is handed a file |
-| `artifact` | no | a file: the evidence must be about a file with exactly this file's current bytes |
+| `artifact` | no; only when `subject` is `artifact` | a file: the evidence must be about a file with exactly this file's current bytes |
 | `environment` | no | values that must have been observed, compared as exact strings |
 
 An environment key, wherever one is written (here, under `requested`, in a result file,
@@ -200,8 +300,8 @@ assessment a set that matches no file any more is not an error; evidence taken o
 `run <check-id>`:
 
 1. Reads and validates the contract.
-2. Fingerprints the check's input sets and, for an `artifact` subject, hashes the file if
-   it exists. Then makes the run folder and writes `started.json`; the run id is
+2. Fingerprints the check's input sets and, for a check that names an `artifact`
+   (whatever its subject), hashes the file if it exists. Then makes the run folder and writes `started.json`; the run id is
    `<UTC time>-<check id>-<six hex digits>`, so two runs never share a folder. A
    configuration error therefore leaves no folder behind.
 3. Starts the command without a shell, with `GCG_RESULT` in its environment: the absolute
@@ -227,8 +327,15 @@ never counted as evidence.
 }
 ```
 
-`environment` (string values), `qualifications` and `attempts` are optional, which means
-absent: a `null` in their place is a malformed shape. A case `outcome` is `pass`, `fail`
+A case may say what it was about: `"subject": "source"`, `"harness"` or `"artifact"`. One
+that does not is about what its check is about. So a command that drives the product
+file in some cases and a development harness in others says which is which, at the place
+that knows. A case's id is kept as the check wrote it, because an obligation names cases
+by it; an id the scrub would change (one with the form of a path, or holding the
+machine's or the account's name) is therefore a malformed case.
+
+`environment` (string values), `subject`, `qualifications` and `attempts` are optional,
+which means absent: a `null` in their place is a malformed shape. A case `outcome` is `pass`, `fail`
 or `skip`; an attempt's is `pass` or `fail`. Case ids are unique. Every case is read even
 after a malformed one, so a failure the check did report is not lost behind it, wherever
 in the list it stands and whether or not its case has an id. The file is read once: the digest the receipt keeps is of the
@@ -259,7 +366,9 @@ is read even then, so that its cases and qualifications reach the receipt.
 
 ## The receipt
 
-`.gcg/runs/<run-id>/receipt.json`, schema `gcg-receipt/1`:
+`.gcg/runs/<run-id>/receipt.json`, schema `gcg-receipt/1`. The `runner` key gives the
+version that wrote it; a receipt from before 0.2.0 holds no case subjects, so run a mixed
+check again under this version before resting an obligation on it:
 
 | Key | Content |
 |---|---|
@@ -373,12 +482,18 @@ evaluates the same and writes nothing (schema `gcg-status/1`, no `id`).
 For each obligation, three separate things:
 
 **Outcome.** From the newest finished receipt for its check (or, for an observation, for
-the obligation): `pass`, `fail`, `inconclusive`; `not_run` when there is none. Earlier
+the obligation): `pass`, `fail`, `inconclusive`; `not_run` when there is none. The outcome
+is the whole check's, also for an obligation that names `cases`: if any case of the check
+failed, every obligation on that check shows `fail`. Earlier
 receipts are listed under `earlier` with their outcomes; none is deleted or replaced.
 
 **Applicability.** `none` without a receipt. Otherwise the first that applies:
 
-- `out_of_scope`: the check's `subject` is not the obligation's; or a required
+- `out_of_scope`: the evidence is about something else. For an obligation that names
+  `cases`: one of them is about another subject than the obligation's, or the obligation
+  is about a file and the check names none. For one that does not: the check's `subject`
+  is not the obligation's, or the check reported cases about something else, so that the
+  whole of it is about no one thing. For either: a required
   environment value was not observed, or was observed otherwise (for an observation: not
   reported). A value nobody observed is unknown, and unknown does not match. The required
   value is scrubbed as the receipt's was before the two are compared, so do not require a
@@ -389,7 +504,10 @@ receipts are listed under `earlier` with their outcomes; none is deleted or repl
   file was measured against another (`same_as`) and the other has changed or gone since
   (one that was missing then and is missing now has not changed); the obligation names an
   artifact whose current bytes are not the ones the receipt is about, or the file is
-  missing.
+  missing; the obligation is about a file and the run found none to hash; the receipt
+  does not hold a case the obligation names. These are the check's, not a case's: a file
+  that changed during a run makes every obligation on that check stale, also one that
+  rests only on cases about something else.
 - `current`.
 
 A changed policy shows as `stale`, whoever changed it and why: that is a report. Whose
