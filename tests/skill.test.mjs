@@ -129,8 +129,8 @@ test('after the first live build: a check is fixed for three reasons, and a roun
 });
 
 test('after the second live build: the picture is checked, each part is broken once, and times come from the clock', () => {
-  // The review of the second pilot: every browser case read the view through a test hook and a
-  // renderer that drew nothing passed the gate; the stranger's-eyes tester was handed the notes
+  // The review of the second pilot: the cases about the hologram read the view through a test hook
+  // and a renderer that drew none passed the gate; the stranger's-eyes tester was handed the notes
   // for agents; a quoted private name stopped the release push; two times were estimates; a
   // tolerance read as a qualification; and the assessment was written twice.
   const designText = read('references/design.md');
@@ -141,14 +141,14 @@ test('after the second live build: the picture is checked, each part is broken o
   const briefs = read('references/briefs.md');
   assert.match(briefs, /^## Breaking it on purpose$/m, 'the brief reference: the section');
   assert.match(briefs, /That shows the case can fail\. It\s+does not show what the cases together miss/, 'the brief reference: a fault per case');
-  assert.match(briefs, /A fault that every case passes is a gap/, 'the brief reference: a fault per part');
+  assert.match(briefs, /A fault that every\s+case passes is a gap/, 'the brief reference: a fault per output path');
   assert.match(briefs, /name it in the\s+design's verification table as resting on an inspection/, 'the brief reference: a gap is closed or named');
   assert.match(briefs, /a folder of its own outside the build folder/, 'the brief reference: where the stranger works');
   assert.match(briefs, /to say\s+what it saw of how the product was made/, 'the brief reference: the stranger says what it saw');
   assert.match(briefs, /A private string is never written down/, 'the brief reference: a private string');
   assert.match(briefs, /asks for the file and line of a hit, never the\s+text/, 'the brief reference: a hit is reported by place');
   const skillText = read('SKILL.md');
-  assert.match(skillText, /before the first review round break each part of the product once\s+\(`references\/briefs\.md`\)/, 'section 6 points to it');
+  assert.match(skillText, /before the first review round break each output path of the product once\s+\(`references\/briefs\.md`\)/, 'section 6 points to it');
   assert.match(skillText, /A check that cannot fail is not evidence/, 'section 6 keeps the older rule');
   const template = read('assets/run-log-template.md');
   assert.match(template, /a time is written after its event/, 'the run log: no time ahead');
@@ -158,9 +158,53 @@ test('after the second live build: the picture is checked, each part is broken o
   const reference = read('references/evidence-harness.md');
   assert.match(reference, /A margin the check\s+always compares with .* is its method/, 'the harness reference: a tolerance is the method');
   assert.match(reference, /either change the check so it stops, or permit the text word for word/, 'the harness reference: what to do when one is reported');
-  assert.match(reference, /Run `assess --boundary release`, once and without `--json`/, 'the harness reference: assess once');
-  assert.match(reference, /the document is the newest file in\s+`\.gcg\/assessments\/`/, 'the harness reference: where the document is');
+  assert.match(reference, /Run `assess --boundary release` once\./, 'the harness reference: assess once');
   assert.match(reference, /used through two\s+live ones/, 'the harness reference: both pilots are on record');
+});
+
+test('after the proposal that followed the second live build: paths not modules, and an outcome of its own', () => {
+  // A review of the second pilot from outside, adopted with three amendments: faults go by
+  // output path and not by file; the design says what a check reads and which reading of an
+  // unclear requirement it tests; and the runner (0.4.0) no longer shows a pass for cases that
+  // never ran or beside a newer run that left no receipt. These check that the documents agree
+  // with one another and with the runner, not that an agent follows them.
+  const briefs = read('references/briefs.md');
+  assert.match(briefs, /\*\*Each output path is broken once\.\*\*/, 'the brief reference: by output path');
+  assert.match(briefs, /Count paths, not files/, 'the brief reference: not a fault per module');
+  assert.doesNotMatch(briefs, /each module of the design's map/, 'the brief reference: the module count is gone');
+  assert.match(briefs, /Run it first on the copy unchanged, which must pass/, 'the brief reference: the control');
+  assert.match(briefs, /A copy that does not build has\s+shown nothing/, 'the brief reference: a build failure is not a detection');
+  assert.match(briefs, /this is not a mutation campaign/, 'the brief reference: no quota');
+  assert.match(briefs, /Only copies are broken, never the tree or the release file/, 'the brief reference: where faults go');
+  const designText = read('references/design.md');
+  assert.match(designText, /Say in each row what the check\s+actually reads/, 'the design reference: the observation is named');
+  assert.match(designText, /Evidence from an earlier stage does not carry a\s+later one/, 'the design reference: a buffer is not the page');
+  assert.match(designText, /write down the reading the check will test before choosing the check/, 'the design reference: an unclear requirement');
+  assert.match(designText, /none read the canvas it is\s+drawn on \(the sunset canvas beneath it was read\)/, 'the design reference: what the second build did and did not read');
+  assert.doesNotMatch(designText, /every browser case read the view/, 'the design reference: the claim that was too wide is gone');
+  const reference = read('references/evidence-harness.md');
+  const runner = read('scripts/gcg-evidence.mjs');
+  assert.match(runner, /export const VERSION = 'gcg-evidence 0\.4\.0';/, 'the runner is the version the reference describes');
+  assert.match(reference, /adopted as\s+runner 0\.4\.0/, 'the harness reference names it');
+  for (const word of ['gcg-assessment/2', 'gcg-status/2', 'receipt_outcome', 'missing_cases', 'untied_runs', 'Assessment saved: .gcg/assessments/']) {
+    assert.ok(reference.includes(word), `the harness reference: ${word}`);
+    assert.ok(runner.includes(word), `the runner: ${word}`);
+  }
+  const points = [...runner.matchAll(/\/\/ mutation-point: ([a-z-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(points, ['freshness', 'qualifications', 'missing-cases', 'attempts'], 'the runner: its four mutation points');
+  for (const p of points) assert.ok(reference.includes(`\`${p}\``), `the harness reference names the mutation point ${p}`);
+  assert.match(reference, /The newest finished receipt is the one assessed, on purpose/, 'the harness reference: selection is settled');
+  assert.match(reference, /a `pass` becomes `inconclusive`/, 'the harness reference: an attempt');
+  assert.match(reference, /exits 0 only when both of these\s+hold: the runner started it \(`GCG_RUN_ID` is in its environment\)/, 'the harness reference: a skip is exit 0 only under the runner');
+  assert.match(reference, /gate takes `GCG_RUN_ID` out of its members' environment/, 'the harness reference: a member of a gate is not the gate');
+  assert.match(reference, /the same check exits nonzero on a skipped required case/, 'the harness reference: and nonzero as a gate');
+  assert.ok(runner.includes('GCG_RUN_ID: id'), 'the runner gives a check its run id');
+  assert.match(reference, /Its? prints the table and, as its last line, the\s+document it wrote/, 'the harness reference: where the document is');
+  assert.doesNotMatch(reference, /the document is the newest file/, 'the harness reference: no looking for the newest file');
+  assert.match(reference, /docs\/verification\/<release tag>\/post-release\/<date>\//, 'the harness reference: later evidence is a supplement');
+  assert.match(reference, /The release-time assessment is not edited and the tag is not moved/, 'the harness reference: the release record stands');
+  assert.match(reference, /A retry, a fallback, a\s+missing environment or a skipped required case is never method/, 'the harness reference: method is not a way out');
+  assert.match(read('assets/run-log-template.md'), /where none is left write "unknown"/, 'the run log: an unknown time is written as unknown');
 });
 
 test('plain ASCII plus the section sign, LF line endings', () => {

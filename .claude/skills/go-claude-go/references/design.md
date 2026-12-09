@@ -77,10 +77,25 @@ evidence tags in use.
    what the user sees needs at least one check that reads the picture itself, however
    crudely: that something is drawn, and that it differs when the selection, the time or
    the view changes. Crude is not a classifier: it counts and compares, and judges nothing
-   about the look, which stays with the inspection. Say in each row which of the two a
-   check reads. On the second build with a harness every browser case read the view
-   through the test hook: a renderer that drew nothing passed all 28 of them, and the
-   picture rested on one look at stills at the release.
+   about the look, which stays with the inspection. Say in each row what the check
+   actually reads (the program's state, the bytes of a file, a drawing buffer, the page
+   as presented, a stored value read back, a person's report), in what environment, and
+   the main thing it leaves unshown. Evidence from an earlier stage does not carry a
+   later one: a buffer read back says what was drawn into it, not that the browser showed
+   it so after styling and compositing, and not that it looks right; that last step stays
+   a bounded look at the real page. On the second build with a harness the cases about
+   the hologram read the view through the test hook, and none read the canvas it is
+   drawn on (the sunset canvas beneath it was read): a renderer that drew no hologram
+   passed all 28 browser cases, and that picture rested on one look at stills at the
+   release.
+
+   Where a requirement can plausibly be read two ways that accept different behaviour,
+   write down the reading the check will test before choosing the check: a passing test
+   does not settle which reading was meant. A reading inside the approved design is a
+   decision-log entry; one that changes "What is agreed" is a design change request
+   (SKILL.md section 8). This is for a difference the operator would care about, not for
+   every detail. On the second build "limits that keep it on the screen" was built as
+   the solid's centre staying in the window, and a reviewer read it as the whole solid.
 
    When the build uses the evidence harness, each requirement's
    row also says what kind of evidence it will have, what the evidence must be about and

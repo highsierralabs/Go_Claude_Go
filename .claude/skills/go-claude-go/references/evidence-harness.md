@@ -5,7 +5,10 @@ pilot, observe mode only. It has been replayed on one finished build and used th
 live ones. The second (Synthwave Hologram Viewer, 2026-12-08, with runner 0.3.0) logged
 two incidents for it: I-01, a check's rounding tolerance read as a qualification, and
 I-03, `assess` run twice for its table and its document; both are answered in "While
-building" and "At the release" below. The first was Synthwave Postcard 4k (2026-12-08,
+building" and "At the release" below. A proposal written after that build was adopted as
+runner 0.4.0: an obligation's outcome is its own and not its receipt's, a run that began
+and left no receipt counts against the receipt it follows, and `assess` says where it
+saved ("The assessment"). The first was Synthwave Postcard 4k (2026-12-08,
 with runner 0.2.0; the record is that build's run log). That run showed the receipts, the staleness reasons and a person's
 report tied to a file's hash doing what this page says. Its run log also holds three
 incidents for this harness: I-03, a scrub fault, fixed in 0.2.1; I-05, a table too
@@ -102,6 +105,33 @@ record which in the decision log. On the second live build a case reported a 1e-
 rounding tolerance this way, and the first gate receipt was inconclusive for a gate that
 had passed.
 
+Say with a margin what it is for and which observation it is applied to. A margin or a
+method that changes is a changed check: with the script in the check's input set, as it
+should be, the evidence taken under the old one goes `stale`. A retry, a fallback, a
+missing environment or a skipped required case is never method, however regular it has
+become: calling it so only makes the qualification disappear. A margin chosen by
+judgment is an engineering tolerance; do not call it a calibrated uncertainty unless
+something was calibrated. When a detector changes, run it on the product as it is as well
+as on the fault it is for: on the second live build the first form of a comparison
+allowed a moved picture 2 pixels and failed the working product, whose perspective moves
+the near lines further than the drag.
+
+**A check that cannot reach what it needs** (no browser, no device). A `result` check
+that knows this reports each required case it could not run as `skip`, says in that
+case's qualifications what was missing and where, and exits 0 only when both of these
+hold: the runner started it (`GCG_RUN_ID` is in its environment), and it is itself the
+check whose report the runner reads, writing its cases to the runner's `GCG_RESULT`.
+That exit 0 says only that the report is whole: the receipt is `inconclusive`, never a
+pass. In every other place the same check exits nonzero on a skipped required case,
+because there an exit 0 reads as green: started by hand, as the gate before a push,
+under a `process` check (which reads no report), or as a member that a gate starts. A
+gate takes `GCG_RUN_ID` out of its members' environment, so that none of them mistakes
+itself for the gate, and passes a member's skipped case on as a skipped case of its own.
+A case that ran and failed is a `fail`. A crash is not turned into a report of a
+missing prerequisite, and nothing is inferred from the words in a log. A `process` check
+has no report: its nonzero exit is a `fail` whose cause, the product or what it ran on,
+the receipt cannot give, and its reason says so.
+
 An executor
 may run a registered check through the runner too and
 give the receipt's id in its report; that receipt does not stand in for your own run. A
@@ -122,14 +152,16 @@ with what would resolve it; a passing debugging hunch does not.
 **At the release** (SKILL.md section 10). In this order, inside that section's step 2:
 
 1. With the tree quiet and the release file in place, run `status`. For each obligation
-   on a check that is not `current`, run the check. For an observation that is not
+   on a check that is not `current`, or whose row names a later run that left no receipt
+   (the outcome reads `inconclusive (receipt: pass)`), run the check. For an observation that is not
    `current` there is nothing to run: hand the file over again and record the new report,
    or leave it and name it under "Not verified, and why".
-2. Run `assess --boundary release`, once and without `--json`. It prints the table and
-   writes the document as it does: the document is the newest file in
-   `.gcg/assessments/`, and its name is the assessment's id. Read it there. Running
-   `assess` again with `--json` to see the document writes a second assessment with
-   another id, and the closeout then has two to choose from. Put its table in the run log's closeout under
+2. Run `assess --boundary release` once. It prints the table and, as its last line, the
+   document it wrote: `Assessment saved: .gcg/assessments/<id>.json`. Read that file,
+   not whichever is newest in the folder. Do not run `assess` again to see the same
+   result another way (with `--json`, say): every run writes another assessment with
+   another id, and the closeout then has two to choose from. `status` is for looking
+   and saves nothing. Put the table in the run log's closeout under
    "Verified, and how", together with the notes printed under it: a row that says `Q1`
    means nothing without the line that says what `Q1` is, and a pass copied without its
    qualifications reads as more than it is. Say there that the assessment is observe mode and covers only
@@ -147,6 +179,20 @@ with what would resolve it; a passing debugging hunch does not.
    said: the newer receipts are on the same inputs. If something is now `stale`, the
    closeout commit changed an input (the run log or `docs/verification/` is in an input
    set): take it out of the set, and do steps 1 to 4 again before the tag.
+
+**After the release.** Evidence that arrives later (a person's report, a check added
+afterwards) is kept as a supplement, and the release record is left as it was. Under
+`docs/verification/<release tag>/post-release/<date>/` put the new assessment, the
+receipts its claims rest on, each under its run id, and a short note that names the
+released file by its hash, the commit the checks were run from and the contract as it
+then stood. Keep a person's report that the note cites even when the release does not
+require its obligation: the assessment's `receipts` list holds the required ones only.
+The release-time assessment is not edited and the tag is not moved: it says what was
+known at the release, and the supplement what was learned later about the same bytes. A
+file that has changed is another candidate, with a record of its own. Receipts and
+digests without the logs show what was recorded, not that someone else could run it
+again; the logs stay in the ignored folder, and the `pre-push` scan reads the
+supplement like anything else that is published.
 
 **On resuming** (SKILL.md section 11). Once the contract exists, run `status` after
 reading the run log and the plans. It rebuilds what is current, stale and unrun from the
@@ -350,15 +396,16 @@ assessment a set that matches no file any more is not an error; evidence taken o
    (whatever its subject), hashes the file if it exists. Then makes the run folder and writes `started.json`; the run id is
    `<UTC time>-<check id>-<six hex digits>`, so two runs never share a folder. A
    configuration error therefore leaves no folder behind.
-3. Starts the command without a shell, with `GCG_RESULT` in its environment: the absolute
-   path of `result.json` in the run folder. Standard output and error go to `stdout.log`
-   and `stderr.log` there.
+3. Starts the command without a shell, with `GCG_RESULT` in its environment, the absolute
+   path of `result.json` in the run folder, and `GCG_RUN_ID`, the run's id. Standard
+   output and error go to `stdout.log` and `stderr.log` there.
 4. At the timeout, ends the whole process tree the command started, and nothing else.
 5. Fingerprints and hashes again.
 6. Writes `receipt.json` to a temporary name and renames it into place.
 
 A run folder with `started.json` and no `receipt.json` is an **incomplete run**: listed,
-never counted as evidence.
+never counted as evidence, and counted against the receipt it follows ("The assessment",
+Attempts).
 
 **The result file** (`result` adapter), written by the check to the path in `GCG_RESULT`:
 
@@ -410,8 +457,10 @@ bytes that were judged, so a file rewritten afterwards fails integrity.
 A nonzero exit is a `fail` whatever a result file or a report says. A valid result file
 is read even then, so that its cases and qualifications reach the receipt, and the reason
 names the cases the file reported as failed (`the process exited 1; failed: view-roof`).
-That is for a `result` check; a `process` check has no result file to read. The reason
-is copied into an assessment like any other, so an obligation's `reasons` say it too.
+That is for a `result` check; a `process` check has no result file to read, and its
+reason says that it cannot tell a fault in the product from one in what it ran on. The
+reason is copied into an assessment like any other, so an obligation's `reasons` say it
+too.
 
 ## The receipt
 
@@ -447,7 +496,7 @@ scrubbed before it is written: in a receipt the `command`, the `environment`, th
 `reasons`, the `cases`, the `qualifications` and the `observation`; in a handover the
 reported environment; in an assessment the blockers, each obligation's reasons and
 qualifications, the open items, the plans' ids and statuses, and the names of run folders
-listed as incomplete, pending or invalid. Values only: a key is a
+listed as incomplete, pending, invalid or untied, or named as an attempt. Values only: a key is a
 name the schema or a check chose, and rewriting one breaks whatever reads it, which is why
 a key that would need scrubbing is refused instead. The build root, the home folder, the
 machine's name and the account's name (names of three characters or more) are replaced by
@@ -465,7 +514,8 @@ private in other words, and the build's `pre-push` scan stays the last check bef
 anything is published.
 
 A receipt that lacks what its kind must hold, or holds it in another shape, is listed
-under `invalid_receipts` and not counted, and never stops an assessment. For both kinds:
+under `invalid_receipts` and not counted, and never stops an assessment; a check's run
+that left such a receipt is an attempt ("The assessment"). For both kinds:
 the contract's digest, lists of strings for reasons and qualifications, digests of 64 hex
 digits, and a finishing time in the runner's own form (`2026-12-08T19:14:05.928Z`) that
 is a real moment. For a check: its check id, its definition and policy digests, a
@@ -525,16 +575,61 @@ uncertainty belongs here.
 ## The assessment
 
 `assess --boundary release` evaluates every obligation, writes
-`.gcg/assessments/<id>.json` (schema `gcg-assessment/1`) and prints the table. `status`
-evaluates the same and writes nothing (schema `gcg-status/1`, no `id`).
+`.gcg/assessments/<id>.json` (schema `gcg-assessment/2`), prints the table and, as its
+last line, the path it wrote. `status` evaluates the same and writes nothing (schema
+`gcg-status/2`, no `id`), and says so. An assessment written before 0.4.0 is
+`gcg-assessment/1`: there `outcome` is always the chosen receipt's, and
+`receipt_outcome`, `missing_cases` and `attempt` are absent. It is a record of what was
+assessed then and is not to be read as if this version had computed it. A receipt is
+`gcg-receipt/1` in every version and is read as it is.
 
-For each obligation, three separate things:
+For each obligation, four separate things:
 
-**Outcome.** From the newest finished receipt for its check (or, for an observation, for
-the obligation): `pass`, `fail`, `inconclusive`; `not_run` when there is none. The outcome
-is the whole check's, also for an obligation that names `cases`: if any case of the check
-failed, every obligation on that check shows `fail`. Earlier
+**Outcome.** The obligation's own: `pass`, `fail`, `inconclusive` or `not_run`. It starts
+from the newest finished receipt for its check (or, for an observation, for the
+obligation), whose own outcome is kept beside it as `receipt_outcome`; without a receipt
+the two are `not_run` and `null`. For an obligation that names `cases`:
+
+| The receipt holds | Outcome |
+|---|---|
+| every case the obligation names | the receipt's, whole: if any case of the check failed, every such obligation on that check shows `fail`. A failed check is not split into green rows |
+| none of them | `not_run` |
+| some of them, and one of those failed | `fail`: what is missing does not hide a failure that was seen |
+| some of them, and none of those failed | `inconclusive` |
+
+The cases the receipt does not hold are listed under `missing_cases`, and the evidence
+is `stale`, unless something puts it `out_of_scope` first (below). So an obligation added to the contract after its check last ran reads
+`not_run` beside a receipt that still says `pass`: the receipt is not rewritten, and the
+row no longer says pass for cases that never ran.
+
+The newest finished receipt is the one assessed, on purpose, also when it is stale and an
+older one was taken on the inputs as they now are. Choosing the older one would hide
+whatever came between; running the check again is what brings a pass back. Earlier
 receipts are listed under `earlier` with their outcomes; none is deleted or replaced.
+
+**Attempts.** A run folder that holds a start record and no receipt that can be read (an
+incomplete run, or one whose receipt is damaged) is an attempt at its check. One begun no
+earlier than the chosen receipt's run began is the latest attempt, and the receipt is not: it is
+named under `attempt` (`id`, `started`, `state`), a `pass` becomes `inconclusive`, and
+a `fail` or a `not_run` stays what it is. The moments the runs began are compared, so a
+run that finishes late does not hide one begun after it, and a run begun at the very
+instant of the receipt's counts, since the records cannot say which was last. Any
+finished run of the check begun after the attempt answers it, whichever receipt is the
+one assessed; the attempt's folder stays and stays listed, and a receipt is never made
+for it. A receipt that holds no usable start time is placed by the start record in its
+folder; with neither, any attempt counts, and the reason says the order is not known. An attempt says only that no finished receipt is there: the check may have been
+stopped, or may still be running, so assess a quiet tree. An attempt at a check that no
+required obligation rests on shows on its row and blocks nothing.
+
+A folder among the runs with no receipt that can be read, no handover file and no start
+record the runner wrote for it cannot be tied to a check: the record must name the
+folder, and the check and the moment that the folder's own name is made of. A link among
+the runs that leads nowhere is such a folder too. It is listed under
+`untied_runs` and blocks the release, since it could be the latest attempt at any. Do
+not delete it to get `ready`: find out what it was, and if it has to go, move it out of
+`.gcg/runs/` and say so in the run log. A person's report is no run of a check: a
+handover awaiting its report, or a report that cannot be read, is listed as before and
+changes no row.
 
 **Applicability.** `none` without a receipt. Otherwise the first that applies:
 
@@ -573,7 +668,9 @@ carried starts with the case's id; one the runner added starts with `runner:`, a
 assessment adds one of those itself when an earlier run on the same inputs ended
 differently.
 
-**The table.** The text that `assess` and `status` print gives one row per obligation. A
+**The table.** The text that `assess` and `status` print gives one row per obligation.
+The Outcome column holds the obligation's outcome and, where the receipt's differs, the
+receipt's beside it: `not_run (receipt: pass)`. A
 note that two or more rows of one receipt carry in exactly the same words is printed once
 under the table, beneath that receipt's id, with a short label the rows use instead: `Q`
 for a qualification, `N` for a reason, `H` for the earlier receipts. Each says whether it
@@ -585,7 +682,8 @@ also the exact text: a table cell cannot hold a pipe or a line break, so there a
 printed as `/` and a run of spaces as one, and a note under the table loses only its line
 breaks. Below the notes come
 the requirements with and without an obligation, then the blockers, the runs that are
-incomplete, pending or unreadable, and the open items.
+incomplete, pending, unreadable or untied, the open items, and last the line that says
+where the assessment was saved, or that a status saved nothing.
 
 The document:
 
@@ -594,17 +692,17 @@ The document:
 | `schema`, `id`, `assessed`, `boundary`, `mode`, `enforced` | `mode` is `observe` and `enforced` is `false` in this version |
 | `decision`, `eligible` | `ready` and `true`, or `blocked` and `false` |
 | `blockers` | every reason the decision is not `ready`, in words |
-| `obligations` | each with `id`, `requirement`, `evidence`, `required`, `outcome`, `applicability`, `integrity`, `reasons`, `receipt`, `qualifications`, `earlier` |
+| `obligations` | each with `id`, `requirement`, `evidence`, `required`, `outcome`, `receipt_outcome`, `missing_cases`, `attempt`, `applicability`, `integrity`, `reasons`, `receipt`, `qualifications`, `earlier` |
 | `receipts` | the run ids the required obligations rest on, each once, in the order the obligations first name them (before 0.3.0: once per obligation) |
 | `exceptions` | empty in this version |
 | `coverage` | `covered`: requirement ids with an obligation; `manual`: ids in the design with none. The assessment knows nothing about these: whether anyone verified them is for the design and the closeout to say; `unknown`: ids in the contract that the design does not have |
 | `open_items` | the items whose state is `open` |
 | `plans` | each plan's `id` and `status`, or `null` when the build has no plan file |
-| `incomplete_runs`, `pending_observations`, `invalid_receipts` | run ids |
+| `incomplete_runs`, `pending_observations`, `invalid_receipts`, `untied_runs` | run ids, or for the last the folders' names |
 
 The decision is `ready` only when all of these hold: the boundary requires at least one
 obligation; every required obligation is `pass`, `current` and not of `failed`
-integrity; no open item blocks `release`; every plan is `done` or `abandoned` and parses;
+integrity; no run folder is untied; no open item blocks `release`; every plan is `done` or `abandoned` and parses;
 the design file exists and `coverage.unknown` is empty. Passing covers only the
 obligations registered: `coverage.manual` lists what the receipts say nothing about, and
 a requirement listed there is not thereby verified by hand.
@@ -655,22 +753,20 @@ margin, as the design reference shows, and the ids are read.
 - A relative executable was resolved from the build root by reading the code, not by a
   test: on Windows a script cannot be started without a shell, so there is nothing here to
   try it with.
-- Three faults seen when cases were seeded into a copy of the first live build, left as
-  they are in 0.3.0 because each changes a label or which receipt is chosen. They are to
-  be settled before any proposal to enforce:
-  - The newest finished receipt of a check is the one assessed, also when it is stale and
-    an older one was taken on the inputs as they now are.
-  - A check that could not reach what it needs (no browser, no device) and exits nonzero
-    is a `fail`, as a real failure is. Only the check can tell the two apart, and only a
-    `result` check: one that reports a required case as `skip` and exits 0 is
-    `inconclusive`. A `process` check that exits 0 is a `pass` whatever it wrote.
-  - An incomplete run is listed under the table and changes no row: an obligation whose
-    check was interrupted shows its last finished receipt.
-- A fourth, seen after the second live build, to be settled with those three: an
-  obligation added to the contract after its check last ran shows that receipt's outcome
-  (`pass`) with evidence `stale` and the note that the receipt does not hold its cases.
-  The decision is rightly `blocked`, but the outcome column says pass for cases that
-  have never run.
-- Two source lines of the runner are marked `// mutation-point: freshness` and
-  `// mutation-point: qualifications`. They exist so that a test can switch each safeguard
-  off in a copy and show that its fixture then fails. They are constants, not settings.
+- Four faults were left open through 0.3.0, three seen when cases were seeded into a copy
+  of the first live build and one after the second. 0.4.0 settles them: an obligation's
+  outcome is its own; an unfinished run counts against the receipt it follows; the newest
+  finished receipt is the one assessed, on purpose ("The assessment"); a missing
+  prerequisite is a skipped required case that the check reports ("While building"). None
+  of this is enforcement, which is still a separate decision. What is left of them:
+  - A `process` check that exits 0 is a `pass` whatever it wrote, and one that exits
+    nonzero is a `fail` whatever stopped it.
+  - A person's report whose receipt cannot be read is listed and does not count against
+    an older report for the same obligation.
+  - A check that is still running reads as an unfinished run.
+  - Attempts were tried with start records made by hand: that shows what an assessment
+    does with one, not what a stopped runner leaves behind on every platform.
+- Four source lines of the runner are marked `// mutation-point:` `freshness`,
+  `qualifications`, `missing-cases` and `attempts`. They exist so that a test can switch
+  each safeguard off in a copy and show that its fixture then fails. They are constants,
+  not settings.

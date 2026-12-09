@@ -26,12 +26,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandBraces, globToRegExp, readPlans } from './plans-check.mjs';
 
-export const VERSION = 'gcg-evidence 0.3.0';
+export const VERSION = 'gcg-evidence 0.4.0';
 
-// Each of these two lines exists so that a test can switch one safeguard off in a copy of this
+// Each of these four lines exists so that a test can switch one safeguard off in a copy of this
 // file and show that its fixture then fails. They are constants, not settings.
 const CHECK_FRESHNESS = true; // mutation-point: freshness
 const KEEP_QUALIFICATIONS = true; // mutation-point: qualifications
+const CASES_MUST_BE_HELD = true; // mutation-point: missing-cases
+const ATTEMPTS_COUNT = true; // mutation-point: attempts
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const ADAPTERS = ['process', 'result', 'artifact'];
@@ -697,6 +699,7 @@ function judge(check, state, result) {
   if (state.exit === null) return ['inconclusive', [`the process was ended by ${state.signal ?? 'a signal'}`]];
   // The exit status decides; the cases a result file reported as failed are named beside it, so
   // that the receipt says what failed and not only that something did.
+  if (state.exit !== 0 && check.adapter === 'process') return ['fail', [`the process exited ${state.exit}; a "process" check cannot say whether the product or what it ran on was the cause`]];
   if (state.exit !== 0) return ['fail', [`the process exited ${state.exit}${result.failed?.length ? `; failed: ${result.failed.join(', ')}` : ''}`]];
   if (check.adapter === 'process') return ['pass', ['the process exited 0; that is all a "process" check establishes']];
   if (result.failed?.length) return ['fail', [`failed: ${result.failed.join(', ')}${result.problem ? `; and ${result.problem}` : ''}`]];
@@ -966,8 +969,53 @@ function validReceipt(r, name) {
   return false;
 }
 
+/**
+ * What a run folder's started.json says, when it is one the runner wrote for that folder: the
+ * check and the moment the run began. Anything else is null: the folder cannot be tied to a check.
+ */
+function startOf(dir, name) {
+  let s = null;
+  try {
+    s = readJson(join(dir, 'started.json'));
+  } catch {
+    return null;
+  }
+  if (!isObj(s) || s.schema !== 'gcg-started/1' || s.id !== name || s.kind !== 'check' || typeof s.check !== 'string' || !ID.test(s.check)) return null;
+  if (Number.isNaN(momentOf(s.started))) return null;
+  // The runner names a run folder from the same moment and the same check (newId): a record
+  // that says another check or another moment than its folder does is not the runner's.
+  const prefix = `${s.started.replace(/[-:.]/g, '')}-${s.check}-`;
+  if (!name.startsWith(prefix) || !/^[0-9a-f]{6}$/.test(name.slice(prefix.length))) return null;
+  return { id: name, check: s.check, started: s.started };
+}
+
+/** The milliseconds of a time written in the runner's own form, or NaN. Nothing else is compared as a time. */
+function momentOf(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return Number.NaN;
+  const moment = new Date(value);
+  return Number.isNaN(moment.getTime()) || moment.toISOString() !== value ? Number.NaN : moment.getTime();
+}
+
+/** When a finished run began: by its receipt, or else by the start record in its folder. NaN when neither says. */
+function beganAt(receipt) {
+  const own = momentOf(receipt.started);
+  if (!Number.isNaN(own)) return own;
+  const record = startOf(receipt.dir, receipt.id);
+  return record ? momentOf(record.started) : Number.NaN;
+}
+
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function readRuns(root) {
-  const runs = { receipts: [], incomplete: [], pending: [], invalid: [] };
+  // attempts: runs of a check that began and left no receipt that can be read. untied: folders
+  // that hold no receipt, no handover and no start record that says which check they were.
+  const runs = { receipts: [], incomplete: [], pending: [], invalid: [], attempts: [], untied: [] };
   const folder = join(root, '.gcg', 'runs');
   if (!existsSync(folder)) return runs;
   for (const name of readdirSync(folder).sort()) {
@@ -976,10 +1024,14 @@ function readRuns(root) {
     try {
       folderThere = statSync(dir).isDirectory();
     } catch {
-      // a link that leads nowhere: listed as invalid below, and the other runs are still read
+      // a link that leads nowhere: listed as invalid, and the other runs are still read. What
+      // it led to could have been any run, so it is tied to no check.
       runs.invalid.push(name);
+      runs.untied.push(name);
     }
     if (!folderThere) continue;
+    const handedOver = isFile(join(dir, 'handover.json'));
+    let state = null;
     if (existsSync(join(dir, 'receipt.json'))) {
       let r = null;
       try {
@@ -987,11 +1039,28 @@ function readRuns(root) {
       } catch {
         // counted as invalid below
       }
-      if (validReceipt(r, name)) runs.receipts.push({ ...r, dir });
-      else runs.invalid.push(name);
-    } else if (existsSync(join(dir, 'handover.json'))) runs.pending.push(name);
-    else if (existsSync(join(dir, 'started.json'))) runs.incomplete.push(name);
-    else runs.invalid.push(name);
+      if (validReceipt(r, name)) {
+        runs.receipts.push({ ...r, dir });
+        continue;
+      }
+      runs.invalid.push(name);
+      state = 'its receipt cannot be read';
+    } else if (handedOver) {
+      runs.pending.push(name);
+      continue;
+    } else if (existsSync(join(dir, 'started.json'))) {
+      runs.incomplete.push(name);
+      state = 'it has no receipt';
+    } else {
+      runs.invalid.push(name);
+      state = 'it has no receipt';
+    }
+    // A person's report has a handover and no start record: it is no run of a check, and an
+    // unreadable one is listed as before.
+    if (handedOver) continue;
+    const begun = startOf(dir, name);
+    if (begun) runs.attempts.push({ ...begun, state });
+    else runs.untied.push(name);
   }
   return runs;
 }
@@ -1028,14 +1097,33 @@ function assessObligation(root, contract, id, runs, cache, scrub) {
   const all = runs.receipts
     .filter((r) => (check ? r.kind === 'check' && r.check === ob.check : r.kind === 'observation' && r.obligation === id))
     .sort((a, b) => Date.parse(a.finished) - Date.parse(b.finished) || (a.id < b.id ? -1 : 1));
-  const entry = { id, requirement: ob.requirement, evidence: ob.evidence, outcome: 'not_run', applicability: 'none', integrity: 'ok', reasons: [], receipt: null, qualifications: [], earlier: [] };
+  const entry = { id, requirement: ob.requirement, evidence: ob.evidence, outcome: 'not_run', receipt_outcome: null, missing_cases: [], attempt: null, applicability: 'none', integrity: 'ok', reasons: [], receipt: null, qualifications: [], earlier: [] };
+  // A run of the check that began and has no receipt to read: begun no earlier than the chosen receipt's
+  // run began, it is the latest attempt, and the receipt is not. By the moment each began, so
+  // that a run that finishes late does not hide one begun after it. The newest such is named.
+  // An attempt at the same instant counts: the records cannot say which of the two was last.
+  // A finished run of the check begun after an attempt answers it, whichever receipt is chosen.
+  const laterAttempt = (since) => {
+    if (!check || !ATTEMPTS_COUNT) return null;
+    const after = Number.isNaN(since) ? -Infinity : since;
+    const answered = (a) => all.some((r) => beganAt(r) > momentOf(a.started));
+    const later = runs.attempts.filter((a) => a.check === ob.check && momentOf(a.started) >= after && !answered(a)).sort((a, b) => momentOf(a.started) - momentOf(b.started) || (a.id < b.id ? -1 : 1));
+    return later.length ? later[later.length - 1] : null;
+  };
+  const sayAttempt = (a) => `a run of the check begun at ${a.started} (${a.id}) left no receipt that can be read: ${a.state}`;
   if (all.length === 0) {
     entry.reasons.push(check ? `no receipt for the check "${ob.check}"` : 'no reported observation');
+    const attempt = laterAttempt(Number.NaN);
+    if (attempt) {
+      entry.attempt = { id: attempt.id, started: attempt.started, state: attempt.state };
+      entry.reasons.push(sayAttempt(attempt));
+    }
     return entry;
   }
   const chosen = all[all.length - 1];
   const earlier = all.slice(0, -1);
   entry.outcome = chosen.outcome;
+  entry.receipt_outcome = chosen.outcome;
   entry.receipt = chosen.id;
   entry.earlier = earlier.map((r) => ({ id: r.id, outcome: r.outcome }));
 
@@ -1104,8 +1192,19 @@ function assessObligation(root, contract, id, runs, cache, scrub) {
   // case the receipt does not hold, is evidence about nothing.
   if (check && ob.subject === 'artifact' && !scope.length && !chosen.artifact?.after?.sha256) stale.push('the receipt hashed no file, so it is evidence about none');
   if (check && ob.cases !== undefined) {
-    const missing = ob.cases.filter((caseId) => !(chosen.cases ?? []).some((c) => c.id === caseId));
-    if (missing.length) stale.push(`the receipt does not hold the case${missing.length === 1 ? '' : 's'} ${missing.join(', ')}`);
+    const held = (caseId) => (chosen.cases ?? []).find((c) => c.id === caseId);
+    const missing = ob.cases.filter((caseId) => !held(caseId));
+    if (missing.length) {
+      stale.push(`the receipt does not hold the case${missing.length === 1 ? '' : 's'} ${missing.join(', ')}`);
+      // The receipt's outcome is its own. An obligation whose cases it does not hold has not
+      // been run, or not all of it: a pass about other cases is no pass here. A failure that
+      // was seen in one of its cases stays a failure, whatever else is missing.
+      if (CASES_MUST_BE_HELD) {
+        entry.missing_cases = missing;
+        const present = ob.cases.filter((caseId) => held(caseId));
+        entry.outcome = present.some((caseId) => held(caseId).outcome === 'fail') ? 'fail' : present.length ? 'inconclusive' : 'not_run';
+      }
+    }
   }
   if (ob.artifact !== undefined) {
     const now = hashFile(join(root, ob.artifact));
@@ -1119,6 +1218,15 @@ function assessObligation(root, contract, id, runs, cache, scrub) {
   const integrity = integrityOf(chosen);
   entry.integrity = integrity.state;
   entry.reasons = [...(chosen.reasons ?? []), ...scope, ...stale, ...integrity.reasons];
+  // A receipt with no record of when its run began is older than nothing: any attempt counts.
+  const chosenBegan = beganAt(chosen);
+  const attempt = laterAttempt(chosenBegan);
+  if (attempt) {
+    entry.attempt = { id: attempt.id, started: attempt.started, state: attempt.state };
+    entry.reasons.push(Number.isNaN(chosenBegan) ? `${sayAttempt(attempt)}; this receipt holds no record of when its own run began, so which of the two came last is not known` : `${sayAttempt(attempt)}; this receipt is not the latest attempt`);
+    // A pass is no longer the last word. A failure, or a check not run, stays what it is.
+    if (entry.outcome === 'pass') entry.outcome = 'inconclusive';
+  }
 
   if (KEEP_QUALIFICATIONS) {
     entry.qualifications = [...(chosen.qualifications ?? [])];
@@ -1206,8 +1314,13 @@ export function evaluate(root) {
   if (required.length === 0) blockers.push('the release boundary requires no obligation: nothing can be eligible');
   for (const o of obligations.filter((x) => x.required)) {
     if (o.outcome !== 'pass' || o.applicability !== 'current' || o.integrity === 'failed') {
-      blockers.push(`${o.id}: outcome ${o.outcome}, evidence ${o.applicability}${o.integrity === 'failed' ? ', integrity failed' : ''}`);
+      blockers.push(`${o.id}: outcome ${o.outcome}, evidence ${o.applicability}${o.integrity === 'failed' ? ', integrity failed' : ''}${o.missing_cases.length ? `, ${o.missing_cases.length} of its cases not in the receipt` : ''}${o.attempt ? `, a later run (${o.attempt.id}): ${o.attempt.state}` : ''}`);
     }
+  }
+  // A folder among the runs that says nothing of which check it was could be the latest attempt
+  // at any of them.
+  if (ATTEMPTS_COUNT) {
+    for (const name of runs.untied) blockers.push(`the run folder ${name} holds no receipt that can be read and no record of which check it was: it could be the latest attempt at any`);
   }
   if (coverage === null) blockers.push(`${source} was not found: the requirement ids cannot be cross-checked`);
   else for (const r of coverage.unknown) blockers.push(`the contract names requirement ${r}, which ${source} does not have`);
@@ -1228,7 +1341,7 @@ export function evaluate(root) {
     eligible: blockers.length === 0,
     // Free text is scrubbed here as it is in a receipt; ids are left as they are.
     blockers: scrub.deep(blockers),
-    obligations: obligations.map((o) => ({ ...o, reasons: scrub.deep(o.reasons), qualifications: scrub.deep(o.qualifications) })),
+    obligations: obligations.map((o) => ({ ...o, reasons: scrub.deep(o.reasons), qualifications: scrub.deep(o.qualifications), missing_cases: scrub.deep(o.missing_cases), attempt: scrub.deep(o.attempt) })),
     // Each receipt once, in the order the obligations first name it: a receipt many obligations
     // rest on is still one receipt to keep.
     receipts: [...new Set(obligations.filter((o) => o.required && o.receipt).map((o) => o.receipt))],
@@ -1241,12 +1354,13 @@ export function evaluate(root) {
     incomplete_runs: scrub.deep(runs.incomplete),
     pending_observations: scrub.deep(runs.pending),
     invalid_receipts: scrub.deep(runs.invalid),
+    untied_runs: scrub.deep(runs.untied),
   };
 }
 
 function assess(root) {
   const now = new Date();
-  const doc = { schema: 'gcg-assessment/1', id: newId(now, 'release'), ...evaluate(root) };
+  const doc = { schema: 'gcg-assessment/2', id: newId(now, 'release'), ...evaluate(root) };
   mkdirSync(join(root, '.gcg', 'assessments'), { recursive: true });
   writeJsonAtomic(join(root, '.gcg', 'assessments', `${doc.id}.json`), doc);
   return doc;
@@ -1347,7 +1461,7 @@ function table(doc) {
       if (numbers.length) refs.push(labelRuns(letter, numbers.sort((a, b) => a - b)));
     }
     const notes = [...refs, ...own];
-    lines.push(`| ${cell(o.id)} | ${o.requirement ?? '-'} | ${o.required ? 'yes' : 'no'} | ${o.outcome} | ${o.applicability}${o.integrity === 'ok' ? '' : `, integrity ${o.integrity}`} | ${o.receipt ?? '-'} | ${cell(notes.join('; ') || '-')} |`);
+    lines.push(`| ${cell(o.id)} | ${o.requirement ?? '-'} | ${o.required ? 'yes' : 'no'} | ${o.outcome}${o.receipt_outcome && o.receipt_outcome !== o.outcome ? ` (receipt: ${o.receipt_outcome})` : ''} | ${o.applicability}${o.integrity === 'ok' ? '' : `, integrity ${o.integrity}`} | ${o.receipt ?? '-'} | ${cell(notes.join('; ') || '-')} |`);
   }
   lines.push('');
   if (sections.length) {
@@ -1373,13 +1487,15 @@ function table(doc) {
     lines.push('Why the decision is not ready:');
     for (const b of doc.blockers) lines.push(`- ${b}`);
   }
-  for (const [label, list] of [['Incomplete runs', doc.incomplete_runs], ['Observations awaiting a report', doc.pending_observations], ['Receipts that could not be read', doc.invalid_receipts]]) {
+  for (const [label, list] of [['Incomplete runs', doc.incomplete_runs], ['Observations awaiting a report', doc.pending_observations], ['Receipts that could not be read', doc.invalid_receipts], ['Run folders that name no check', doc.untied_runs]]) {
     if (list.length) lines.push('', `${label}: ${list.join(', ')}.`);
   }
   if (doc.open_items.length) {
     lines.push('', 'Open items:');
     for (const i of doc.open_items) lines.push(`- ${i.id} (${i.owner}; blocks ${i.blocks.join(', ') || 'nothing'}): ${i.question} Resolves by: ${i.resolves_by}`);
   }
+  // Where the document is, from the run that wrote it: nobody has to look for the newest file.
+  lines.push('', doc.id ? `Assessment saved: .gcg/assessments/${doc.id}.json` : 'Nothing saved: a status writes no assessment.');
   return lines.join('\n');
 }
 
@@ -1460,7 +1576,7 @@ async function main(argv) {
         if ((opts.mode ?? 'observe') === 'enforce') throw new ConfigError('enforce mode is not built in this version; an assessment here authorizes nothing');
         if ((opts.mode ?? 'observe') !== 'observe') throw new ConfigError('--mode is observe');
       }
-      const doc = command === 'assess' ? assess(root) : { schema: 'gcg-status/1', ...evaluate(root) };
+      const doc = command === 'assess' ? assess(root) : { schema: 'gcg-status/2', ...evaluate(root) };
       say(doc, table(doc));
       return 0;
     }

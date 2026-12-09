@@ -125,18 +125,32 @@ needs both before its first review round.
 
 - **Each case fails once.** The executor that writes a check breaks, for each case, the
   thing that case is about, and shows the case failing. That shows the case can fail. It
-  does not show what the cases together miss.
-- **Each part is broken once.** You, or an agent that did not write the checks, put one
-  fault a user would notice into each part of the product that draws, sounds, stores or
-  sends (each module of the design's map that is not pure data), build a copy outside
-  the tree, and run the whole check on it. A fault that every case passes is a gap. Close
-  it with the crudest case that fails on it (`design.md`, section 6), or name it in the
-  design's verification table as resting on an inspection; do not leave it unsaid. Put
-  the list of faults and what each did in the plan that owns the check.
+  does not show what the cases together miss. One fault may serve several cases, when
+  each is seen to fail on it.
+- **Each output path is broken once.** An output path is the chain that carries one
+  requirement's result to where the user meets it: what is drawn, sounded, stored or
+  sent. Count paths, not files: modules that serve one path share one fault, and two
+  requirements that share a renderer (which solid is shown, how it is turned) are two
+  paths when a user would notice each failing on its own. Which paths a build has is
+  your judgment from the design; nothing computes it. You, or an agent that did not
+  write the checks, choose for each path a fault that leaves the program's state looking
+  right and the result wrong, and run the whole check on a copy built outside the tree.
+  Run it first on the copy unchanged, which must pass. A copy that does not build has
+  shown nothing: the check must fail because the result is wrong. A fault that every
+  case passes is a gap. Close it with the crudest case that fails on it (`design.md`,
+  section 6), or name it in the design's verification table as resting on an inspection;
+  do not leave it unsaid. A second fault on one path is for another way of failing that
+  would change a decision, never for a count: this is not a mutation campaign.
+
+Only copies are broken, never the tree or the release file, and a path that stores or
+sends is pointed at a throwaway target first: no real message goes out and no real data
+is touched. Put a table in the plan that owns the check, a row per fault: the requirement
+and its path, the fault, the case or inspection expected to catch it, what happened, and
+what that still leaves unshown.
 
 On the second build with a harness every case had been shown to fail, all through faults
-in the input and the state, and none through a fault in the renderer; eight faults there
-passed the whole gate until two cases read the picture.
+in the input and the state, and none through a fault in what draws the hologram; eight
+faults there passed the whole gate until two cases read the picture.
 
 ## When a report comes back
 

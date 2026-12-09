@@ -160,7 +160,7 @@ const assess = (root, ...more) => gcg(root, 'assess', '--boundary', 'release', .
 async function assessOk(root) {
   const a = await assess(root);
   assert.equal(a.code, 0, a.why);
-  assert.equal(a.json?.schema, 'gcg-assessment/1', a.why);
+  assert.equal(a.json?.schema, 'gcg-assessment/2', a.why);
   return a.json;
 }
 
@@ -861,7 +861,7 @@ describe('gcg-evidence', { concurrency: 4 }, () => {
 
       const s = await gcg(root, 'status');
       assert.equal(s.code, 0, s.why);
-      assert.equal(s.json.schema, 'gcg-status/1');
+      assert.equal(s.json.schema, 'gcg-status/2');
       assert.equal('id' in s.json, false);
       assert.equal(s.json.decision, 'ready');
       assert.deepEqual(assessmentFiles(root), [`${a.id}.json`], 'status writes nothing');
@@ -2557,6 +2557,552 @@ describe('gcg-evidence: after the first live build', { concurrency: 4 }, () => {
         put(root, 'src/a.js', 'export const a = 3;\n');
         s = await state();
         assert.deepEqual({ gate: s.gate, pace: s.pace }, { gate: 'stale', pace: 'stale' }, 'the source is in both sets');
+      },
+    ));
+});
+
+// Runner 0.4.0, from the proposal written after the second live build (its targeted cases V02 to
+// V07 and V10). An obligation's outcome is its own, not the chosen receipt's, when the receipt
+// does not hold its cases; a run that began and left no receipt to read counts against the
+// receipt it follows; `assess` says where it saved. A start record made by hand tests what an
+// assessment does with one, not what an operating system leaves behind when a runner is stopped.
+describe('gcg-evidence: after the second live build', { concurrency: 4 }, () => {
+  const text = (root, ...args) => start(root, args, { json: false }).done;
+  const later = (time, ms) => new Date(Date.parse(time) + ms).toISOString();
+  /** A run folder as a run leaves it when it began and wrote nothing more. */
+  function begun(root, check, time, startedJson) {
+    const id = `${time.replace(/[-:.]/g, '')}-${check}-abc123`;
+    put(root, `.gcg/runs/${id}/started.json`, startedJson ?? JSON.stringify({ schema: 'gcg-started/1', id, kind: 'check', check, started: time }, null, 2) + '\n');
+    return id;
+  }
+
+  // V02 and V03: a contract that grows after its check last ran.
+  const GATE_FILES = { 'specs/gate.json': spec(RESULT([{ id: 'state', outcome: 'pass' }, { id: 'other', outcome: 'pass' }])) };
+  const gateContract = (required, obligations) =>
+    contract({ checks: { gate: resultCheck('specs/gate.json', { required_cases: required }) }, obligations, requires: Object.keys(obligations) });
+  const BEFORE = gateContract(['state', 'other'], { state: obligation('gate', { cases: ['state'] }) });
+  const AFTER = gateContract(['state', 'other', 'picture', 'picture-follows'], {
+    state: obligation('gate', { cases: ['state'] }),
+    picture: obligation('gate', { cases: ['picture', 'picture-follows'] }),
+    both: obligation('gate', { cases: ['state', 'picture'] }),
+  });
+  async function grownContractScenario(root) {
+    const run = await runCheck(root, 'gate', 0);
+    const kept = readFileSync(join(runsDir(root), run.id, 'receipt.json'));
+    put(root, '.gcg/contract.json', JSON.stringify(AFTER, null, 2) + '\n');
+    return { run, kept, a: await assessOk(root) };
+  }
+
+  test('V02: an obligation added after the check last ran is not_run, and the old receipt still says pass', T, () =>
+    withBuild({ contract: BEFORE, files: GATE_FILES }, async (root) => {
+      const { run, kept, a } = await grownContractScenario(root);
+      const o = ob(a, 'picture');
+      assert.equal(o.outcome, 'not_run', 'none of its cases has ever run');
+      assert.equal(o.receipt_outcome, 'pass', 'the receipt is shown for what it was');
+      assert.deepEqual(o.missing_cases, ['picture', 'picture-follows']);
+      assert.equal(o.receipt, run.id);
+      assert.equal(o.applicability, 'stale');
+      assert.ok(o.reasons.some((r) => r.includes('does not hold the cases picture, picture-follows')), JSON.stringify(o.reasons));
+      const old = ob(a, 'state');
+      assert.equal(old.outcome, 'pass', 'its case did run and pass');
+      assert.deepEqual(old.missing_cases, []);
+      assert.equal(old.applicability, 'stale', 'the policy has changed since');
+      assert.equal(a.decision, 'blocked');
+      assert.ok(a.blockers.some((b) => b.startsWith('picture: outcome not_run') && b.includes('2 of its cases not in the receipt')), JSON.stringify(a.blockers));
+      assert.deepEqual(readFileSync(join(runsDir(root), run.id, 'receipt.json')), kept, 'the receipt is not rewritten');
+      const shown = await text(root, 'status');
+      assert.match(shown.out, /\| picture \| R1 \| yes \| not_run \(receipt: pass\) \| stale \|/, shown.why);
+      assert.match(shown.out, /\| state \| R1 \| yes \| pass \| stale \|/, shown.why);
+    }));
+
+  test('V03: some cases missing is inconclusive; a failure seen in one that is there stays a failure', T, () =>
+    withBuild({ contract: BEFORE, files: GATE_FILES }, async (root) => {
+      const { a } = await grownContractScenario(root);
+      const o = ob(a, 'both');
+      assert.equal(o.outcome, 'inconclusive', 'one of its two cases ran');
+      assert.deepEqual(o.missing_cases, ['picture']);
+      assert.equal(o.receipt_outcome, 'pass');
+
+      // The case that is there failed: missing evidence does not hide it.
+      put(root, '.gcg/contract.json', JSON.stringify(BEFORE, null, 2) + '\n');
+      put(root, 'specs/gate.json', spec(RESULT([{ id: 'state', outcome: 'fail' }, { id: 'other', outcome: 'pass' }])));
+      await runCheck(root, 'gate', 1);
+      put(root, '.gcg/contract.json', JSON.stringify(AFTER, null, 2) + '\n');
+      let b = await assessOk(root);
+      assert.equal(ob(b, 'both').outcome, 'fail');
+      assert.deepEqual(ob(b, 'both').missing_cases, ['picture']);
+      assert.equal(ob(b, 'picture').outcome, 'not_run', 'a failure elsewhere in the check is not a failure of cases that never ran');
+      assert.equal(ob(b, 'picture').receipt_outcome, 'fail', 'and the receipt says what it was');
+
+      // The check failed in a case that is not this obligation's: its own case passed, one is missing.
+      put(root, '.gcg/contract.json', JSON.stringify(BEFORE, null, 2) + '\n');
+      put(root, 'specs/gate.json', spec(RESULT([{ id: 'state', outcome: 'pass' }, { id: 'other', outcome: 'fail' }])));
+      await runCheck(root, 'gate', 1);
+      put(root, '.gcg/contract.json', JSON.stringify(AFTER, null, 2) + '\n');
+      b = await assessOk(root);
+      assert.equal(ob(b, 'both').outcome, 'inconclusive');
+      assert.equal(ob(b, 'both').receipt_outcome, 'fail');
+      assert.equal(ob(b, 'state').outcome, 'fail', 'with every case held, the check\'s outcome stands: a failed gate is not split into green rows');
+      assert.equal(b.decision, 'blocked');
+    }));
+
+  // V04 and V05: a run that began and left no receipt to read.
+  async function unfinishedRunScenario(root) {
+    const run = await runCheck(root, 'unit', 0);
+    // Begun after the receipt's run began and before it finished: by its finishing time alone
+    // the receipt would look the newer of the two.
+    const id = begun(root, 'unit', later(run.started, 1));
+    return { run, id, a: await assessOk(root) };
+  }
+
+  test('V04: a run begun after the last receipt and not finished makes a pass inconclusive, and blocks', T, () =>
+    withBuild({}, async (root) => {
+      const { run, id, a } = await unfinishedRunScenario(root);
+      assert.ok(Date.parse(later(run.started, 1)) < Date.parse(run.finished), 'the attempt began before the receipt was finished');
+      const o = ob(a, 'unit-ok');
+      assert.equal(o.outcome, 'inconclusive');
+      assert.equal(o.receipt_outcome, 'pass', 'the earlier result stays visible');
+      assert.equal(o.receipt, run.id);
+      assert.deepEqual(o.attempt, { id, started: later(run.started, 1), state: 'it has no receipt' });
+      assert.ok(o.reasons.some((r) => r.includes(id) && r.includes('this receipt is not the latest attempt')), JSON.stringify(o.reasons));
+      assert.equal(a.decision, 'blocked');
+      assert.ok(a.blockers.some((b) => b.includes(`a later run (${id}): it has no receipt`)), JSON.stringify(a.blockers));
+      assert.deepEqual(a.incomplete_runs, [id]);
+      assert.ok(existsSync(join(runsDir(root), id, 'started.json')), 'nothing is written into the unfinished run');
+      assert.equal(existsSync(join(runsDir(root), id, 'receipt.json')), false, 'and no receipt is made for it');
+      const shown = await text(root, 'status');
+      assert.match(shown.out, /\| unit-ok \| R1 \| yes \| inconclusive \(receipt: pass\) \| current \|/, shown.why);
+    }));
+
+  test('V04: a failure is not softened by an unfinished run, and a check never run names its attempt', T, () =>
+    withBuild({ contract: contract({ checks: { unit: proc(['checks/exit.mjs', '1']), never: passCheck() } }) }, async (root) => {
+      const run = await runCheck(root, 'unit', 1);
+      const id = begun(root, 'unit', later(run.finished, 1000));
+      const lone = begun(root, 'never', later(run.finished, 2000));
+      const a = await assessOk(root);
+      assert.equal(ob(a, 'unit-ok').outcome, 'fail');
+      assert.equal(ob(a, 'unit-ok').attempt.id, id);
+      assert.equal(ob(a, 'never-ok').outcome, 'not_run');
+      assert.equal(ob(a, 'never-ok').attempt.id, lone);
+      assert.equal(ob(a, 'never-ok').receipt_outcome, null);
+    }));
+
+  test('V05: an unfinished run of a check the release does not need blocks nothing; a later finished run supersedes one', T, () =>
+    withBuild({ contract: contract({ checks: { unit: passCheck(), extra: passCheck() }, requires: ['unit-ok'] }) }, async (root) => {
+      const unit = await runCheck(root, 'unit', 0);
+      const extra = await runCheck(root, 'extra', 0);
+      const optional = begun(root, 'extra', later(extra.finished, 1000));
+      let a = await assessOk(root);
+      assert.equal(ob(a, 'extra-ok').outcome, 'inconclusive', 'the row says so');
+      assert.equal(ob(a, 'unit-ok').outcome, 'pass');
+      assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+
+      // Begun before the receipt's run: the finished run came after it and stands.
+      const older = begun(root, 'unit', later(unit.started, -1000));
+      a = await assessOk(root);
+      assert.equal(ob(a, 'unit-ok').outcome, 'pass');
+      assert.equal(ob(a, 'unit-ok').attempt, null);
+      assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+
+      // Begun after it: blocked, until the check is run again and finishes.
+      const newer = begun(root, 'unit', later(unit.finished, 10));
+      a = await assessOk(root);
+      assert.equal(a.decision, 'blocked');
+      await delay(30);
+      const again = await runCheck(root, 'unit', 0);
+      a = await assessOk(root);
+      assert.equal(ob(a, 'unit-ok').outcome, 'pass');
+      assert.equal(ob(a, 'unit-ok').receipt, again.id);
+      assert.equal(ob(a, 'unit-ok').attempt, null);
+      assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+      assert.deepEqual([...a.incomplete_runs].sort(), [optional, older, newer].sort(), 'the unfinished runs are still there, and still listed');
+    }));
+
+  test('V05: a newest run whose receipt cannot be read does not leave the older pass standing', T, () =>
+    withBuild({}, async (root) => {
+      const first = await runCheck(root, 'unit', 0);
+      await delay(5);
+      const second = await runCheck(root, 'unit', 0);
+      put(root, `.gcg/runs/${second.id}/receipt.json`, '{}\n');
+      const a = await assessOk(root);
+      const o = ob(a, 'unit-ok');
+      assert.equal(o.receipt, first.id);
+      assert.equal(o.outcome, 'inconclusive');
+      assert.equal(o.receipt_outcome, 'pass');
+      assert.deepEqual(o.attempt, { id: second.id, started: second.started, state: 'its receipt cannot be read' });
+      assert.deepEqual(a.invalid_receipts, [second.id]);
+      assert.equal(a.decision, 'blocked');
+    }));
+
+  test('V05: a run folder that cannot be tied to a check is named, and blocks', T, () =>
+    withBuild({}, async (root) => {
+      const run = await runCheck(root, 'unit', 0);
+      assert.equal((await assessOk(root)).decision, 'ready');
+      const unreadable = begun(root, 'unit', later(run.finished, 1000), 'not json\n');
+      let a = await assessOk(root);
+      assert.deepEqual(a.untied_runs, [unreadable]);
+      assert.equal(ob(a, 'unit-ok').outcome, 'pass', 'no row can be said to be the one it follows');
+      assert.equal(a.decision, 'blocked');
+      assert.ok(a.blockers.some((b) => b.includes(unreadable) && b.includes('no record of which check it was')), JSON.stringify(a.blockers));
+      const shown = await text(root, 'status');
+      assert.ok(shown.out.includes(`Run folders that name no check: ${unreadable}.`), shown.why);
+
+      // A start record for another folder, or with a time that is not one, ties nothing either.
+      rmSync(join(runsDir(root), unreadable), { recursive: true });
+      const other = begun(root, 'unit', later(run.finished, 2000), JSON.stringify({ schema: 'gcg-started/1', id: 'another', kind: 'check', check: 'unit', started: later(run.finished, 2000) }));
+      const noTime = begun(root, 'unit', later(run.finished, 3000), JSON.stringify({ schema: 'gcg-started/1', id: `${later(run.finished, 3000).replace(/[-:.]/g, '')}-unit-abc123`, kind: 'check', check: 'unit', started: 'yesterday' }));
+      mkdirSync(join(runsDir(root), 'empty'));
+      a = await assessOk(root);
+      assert.deepEqual([...a.untied_runs].sort(), [other, noTime, 'empty'].sort());
+      assert.equal(a.decision, 'blocked');
+    }));
+
+  test('V05: a person\'s report awaiting an answer, or unreadable, is no run of a check', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { unit: passCheck() }, obligations: { 'unit-ok': obligation('unit'), phone: observation({ artifact: 'dist/app.html' }) }, requires: ['unit-ok'] }),
+        files: { 'dist/app.html': '<html>a</html>\n' },
+      },
+      async (root) => {
+        await runCheck(root, 'unit', 0);
+        const pending = await handover(root, 'phone', 'dist/app.html');
+        const answered = await handover(root, 'phone', 'dist/app.html');
+        await report(root, answered, 'pass');
+        put(root, `.gcg/runs/${answered}/receipt.json`, '{}\n');
+        const a = await assessOk(root);
+        assert.deepEqual(a.untied_runs, []);
+        assert.deepEqual(a.pending_observations, [pending]);
+        assert.deepEqual(a.invalid_receipts, [answered]);
+        assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+      },
+    ));
+
+  test('V06: a prerequisite reported as a skipped required case is inconclusive; a failure stays a failure', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: {
+            browsers: resultCheck('specs/browsers.json', { required_cases: ['chromium.open', 'webkit.open'] }),
+            opaque: proc(['checks/exit.mjs', '1']),
+          },
+        }),
+        files: { 'specs/browsers.json': spec(RESULT([{ id: 'chromium.open', outcome: 'pass' }, { id: 'webkit.open', outcome: 'skip', qualifications: ['webkit is not installed on this machine'] }])) },
+      },
+      async (root) => {
+        const skipped = await runCheck(root, 'browsers', 1);
+        assert.equal(skipped.outcome, 'inconclusive', 'a missing browser is not a pass, and not a product failure');
+        assert.ok(skipped.reasons.some((r) => r.includes('required and skipped: webkit.open')), JSON.stringify(skipped.reasons));
+        assert.ok(skipped.qualifications.includes('webkit.open: webkit is not installed on this machine'), 'what was missing is on the receipt');
+
+        // The same report with a nonzero exit is a failure: the exit status decides.
+        put(root, 'specs/browsers.json', spec(RESULT([{ id: 'chromium.open', outcome: 'pass' }, { id: 'webkit.open', outcome: 'skip' }]), { exit: 1 }));
+        assert.equal((await runCheck(root, 'browsers', 1)).outcome, 'fail');
+        // A case that failed is a failure at exit zero, beside a skipped one.
+        put(root, 'specs/browsers.json', spec(RESULT([{ id: 'chromium.open', outcome: 'fail' }, { id: 'webkit.open', outcome: 'skip' }])));
+        assert.equal((await runCheck(root, 'browsers', 1)).outcome, 'fail');
+        // A report that cannot be read is not guessed into anything better.
+        put(root, 'specs/browsers.json', spec('not json'));
+        assert.equal((await runCheck(root, 'browsers', 1)).outcome, 'inconclusive');
+
+        const opaque = await runCheck(root, 'opaque', 1);
+        assert.equal(opaque.outcome, 'fail', 'a plain command that exits nonzero is a failure');
+        assert.ok(opaque.reasons.some((r) => r.includes('the process exited 1') && r.includes('cannot say whether the product or what it ran on was the cause')), JSON.stringify(opaque.reasons));
+        const a = await assessOk(root);
+        assert.equal(a.decision, 'blocked');
+      },
+    ));
+
+  test('V07: a pass, a failure on changed inputs, the inputs put back: the old pass is not brought back', T, () =>
+    withBuild(
+      {
+        contract: contract({ inputs: { code: { include: ['src/**', 'checks/**'] } }, checks: { unit: resultCheck('src/unit.json', { required_cases: ['adds'] }) } }),
+        files: { 'src/unit.json': spec(RESULT([{ id: 'adds', outcome: 'pass' }])) },
+      },
+      async (root) => {
+        const stateA = readFileSync(join(root, 'src/unit.json'));
+        const passed = await runCheck(root, 'unit', 0);
+        put(root, 'src/unit.json', spec(RESULT([{ id: 'adds', outcome: 'fail' }])));
+        await delay(5);
+        const failed = await runCheck(root, 'unit', 1);
+        put(root, 'src/unit.json', stateA);
+        const a = await assessOk(root);
+        const o = ob(a, 'unit-ok');
+        assert.equal(o.receipt, failed.id, 'the newest finished receipt is the one assessed');
+        assert.equal(o.outcome, 'fail');
+        assert.equal(o.applicability, 'stale');
+        assert.ok(o.reasons.some((r) => r.includes('the input set "code" has changed since the receipt')), JSON.stringify(o.reasons));
+        assert.deepEqual(o.earlier, [{ id: passed.id, outcome: 'pass' }], 'the pass is history, on the inputs as they are again');
+        assert.equal(a.decision, 'blocked');
+        const shown = await text(root, 'status');
+        assert.match(shown.out, /\| unit-ok \| R1 \| yes \| fail \| stale \|/, shown.why);
+        assert.ok(shown.out.includes(`pass (${passed.id})`), 'the text names the earlier pass too');
+        // Run again on the inputs as they are: that is what brings a pass back.
+        await delay(5);
+        const again = await runCheck(root, 'unit', 0);
+        const b = await assessOk(root);
+        assert.equal(ob(b, 'unit-ok').receipt, again.id);
+        assert.equal(ob(b, 'unit-ok').applicability, 'current');
+        assert.ok(ob(b, 'unit-ok').qualifications.some((q) => q.includes(`ended fail (${failed.id})`)) === false, 'the failure was on other inputs, so it is history and not a qualification');
+        assert.deepEqual(ob(b, 'unit-ok').earlier.map((e) => e.outcome), ['pass', 'fail']);
+      },
+    ));
+
+  test('V08: a failure before a pass on the same inputs is in the text as it is in the document', T, () =>
+    withBuild({ contract: contract({ checks: { flaky: proc(['checks/flaky.mjs', 'scratch/count.txt']) } }) }, async (root) => {
+      const first = await runCheck(root, 'flaky', 1);
+      const second = await runCheck(root, 'flaky', 0);
+      const shown = await text(root, 'status');
+      assert.ok(shown.out.includes(`fail (${first.id})`), shown.why);
+      assert.ok(shown.out.includes(`an earlier run on the same inputs ended fail (${first.id})`), shown.why);
+      assert.ok(shown.out.includes(`| ${second.id} |`), shown.why);
+    }));
+
+  test('V10: assess says where it saved, once; --json is one document; status saves nothing', T, () =>
+    withBuild({}, async (root) => {
+      await runCheck(root, 'unit', 0);
+      const status = await text(root, 'status');
+      assert.equal(status.code, 0, status.why);
+      assert.match(status.out, /^Nothing saved: a status writes no assessment\.$/m);
+      assert.doesNotMatch(status.out, /Assessment saved/);
+      assert.deepEqual(assessmentFiles(root), [], 'a status writes none');
+
+      const shown = await text(root, 'assess', '--boundary', 'release');
+      assert.equal(shown.code, 0, shown.why);
+      const files = assessmentFiles(root);
+      assert.equal(files.length, 1, 'one invocation, one document');
+      const said = /^Assessment saved: (\.gcg\/assessments\/([^\s/]+)\.json)$/m.exec(shown.out);
+      assert.ok(said, shown.why);
+      assert.equal(`${said[2]}.json`, files[0], 'the path printed is the file written');
+      const doc = JSON.parse(readFileSync(join(root, said[1]), 'utf8'));
+      assert.equal(doc.id, said[2]);
+      assert.equal(doc.schema, 'gcg-assessment/2');
+      assert.equal(doc.decision, 'ready');
+      assert.match(shown.out, /^Decision: ready \(eligible: true\)$/m);
+
+      const asJson = await assess(root);
+      assert.equal(asJson.code, 0, asJson.why);
+      assert.ok(asJson.json, 'standard output is one JSON document and nothing else');
+      assert.doesNotMatch(asJson.out, /Assessment saved/);
+      assert.ok(assessmentFiles(root).includes(`${asJson.json.id}.json`), 'its id names the file it wrote');
+      assert.equal(assessmentFiles(root).length, 2, 'a second invocation is a second assessment');
+    }));
+
+  test('mutation: with the missing-case rule switched off, V02\'s new obligation reads pass', T, () =>
+    withBuild({ contract: BEFORE, files: GATE_FILES, runner: mutated('missing-cases') }, async (root) => {
+      const { a } = await grownContractScenario(root);
+      assert.equal(ob(a, 'picture').outcome, 'pass', 'the fixture fails when the safeguard is off');
+    }));
+
+  test('mutation: with attempts switched off, V04\'s unfinished run changes nothing', T, () =>
+    withBuild({ runner: mutated('attempts') }, async (root) => {
+      const { a } = await unfinishedRunScenario(root);
+      assert.equal(ob(a, 'unit-ok').outcome, 'pass', 'the fixture fails when the safeguard is off');
+      assert.equal(a.decision, 'ready');
+    }));
+});
+
+// The review of 0.4.0 (Codex, gpt-6.2-astra, one round on the change, 15 findings, all taken).
+// Tests 1, 2, "3, 8", 4, 6, 7 and 12 were run on the runner as it was reviewed and failed there;
+// they pass on the one that answers them. Test 9's fix was made while the review ran, so it was
+// not seen to fail. Tests 13, 14 and 15 tighten tests the review found too loose: the runner
+// already did what they ask. Findings 5, 10 and 11 were in the reference alone.
+describe('gcg-evidence: review of 0.4.0', { concurrency: 4 }, () => {
+  const link = (t, target, path, type) => {
+    try {
+      symlinkSync(target, path, type);
+      return true;
+    } catch (e) {
+      t.skip(`this account cannot make links here (${e.code})`);
+      return false;
+    }
+  };
+  const later = (time, ms) => new Date(Date.parse(time) + ms).toISOString();
+  const stamp = (time) => time.replace(/[-:.]/g, '');
+  const startRecord = (id, check, time) => JSON.stringify({ schema: 'gcg-started/1', id, kind: 'check', check, started: time }, null, 2) + '\n';
+  function begun(root, check, time, record) {
+    const id = `${stamp(time)}-${check}-abc123`;
+    put(root, `.gcg/runs/${id}/started.json`, record ?? startRecord(id, check, time));
+    return id;
+  }
+  const rewriteReceipt = (root, id, change) => {
+    const file = join(runsDir(root), id, 'receipt.json');
+    const r = JSON.parse(readFileSync(file, 'utf8'));
+    change(r);
+    writeFileSync(file, JSON.stringify(r, null, 2) + '\n');
+  };
+
+  test('1: a link among the runs that leads nowhere could be any run, and blocks', T, (t) =>
+    withBuild({}, async (root) => {
+      await runCheck(root, 'unit', 0);
+      if (!link(t, join(root, 'no-such-folder'), join(runsDir(root), 'archive'), 'junction')) return;
+      const a = await assessOk(root);
+      assert.ok(a.invalid_receipts.includes('archive'));
+      assert.deepEqual(a.untied_runs, ['archive']);
+      assert.equal(a.decision, 'blocked');
+    }));
+
+  test('2: a start record that names another check than its folder does ties the run to neither', T, () =>
+    withBuild({ contract: contract({ checks: { unit: passCheck(), extra: passCheck() }, requires: ['unit-ok'] }) }, async (root) => {
+      const run = await runCheck(root, 'unit', 0);
+      const time = later(run.finished, 1000);
+      const id = `${stamp(time)}-unit-abc123`;
+      put(root, `.gcg/runs/${id}/started.json`, startRecord(id, 'extra', time));
+      let a = await assessOk(root);
+      assert.deepEqual(a.untied_runs, [id], 'the folder says unit, the record says extra');
+      assert.equal(ob(a, 'extra-ok').attempt, null);
+      assert.equal(a.decision, 'blocked');
+      // The same for a record whose time is not the folder's.
+      put(root, `.gcg/runs/${id}/started.json`, startRecord(id, 'unit', later(time, -86400000)));
+      a = await assessOk(root);
+      assert.deepEqual(a.untied_runs, [id]);
+      assert.equal(a.decision, 'blocked');
+    }));
+
+  test('3, 8: a receipt whose own start time is not one is ordered by its start record, and never stops an assessment', T, () =>
+    withBuild({}, async (root) => {
+      const run = await runCheck(root, 'unit', 0);
+      const older = begun(root, 'unit', later(run.started, -60000));
+      // A time far ahead, in a shape that is not a time: it must not push the receipt past a run begun after it.
+      rewriteReceipt(root, run.id, (r) => { r.started = ['2099-01-01T00:00:00.000Z']; });
+      let a = await assessOk(root);
+      assert.equal(ob(a, 'unit-ok').attempt, null, 'the start record still says when the run began: the older attempt is older');
+      assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+      const newer = begun(root, 'unit', later(run.finished, 1000));
+      a = await assessOk(root);
+      assert.equal(ob(a, 'unit-ok').attempt?.id, newer);
+      assert.equal(ob(a, 'unit-ok').outcome, 'inconclusive');
+      rmSync(join(runsDir(root), newer), { recursive: true });
+
+      // Something that cannot be turned into text at all.
+      rewriteReceipt(root, run.id, (r) => { r.started = { toString: null }; });
+      a = await assessOk(root);
+      assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+
+      // With no start record either, nothing says which began first: the attempt counts, and the reason says why.
+      rmSync(join(runsDir(root), run.id, 'started.json'));
+      a = await assessOk(root);
+      const o = ob(a, 'unit-ok');
+      assert.equal(o.attempt?.id, older);
+      assert.equal(o.outcome, 'inconclusive');
+      assert.ok(o.reasons.some((r) => r.includes('no record of when its own run began')), JSON.stringify(o.reasons));
+      assert.equal(a.decision, 'blocked');
+    }));
+
+  test('4: a case id from the contract is scrubbed where the assessment lists it as missing', T, () =>
+    withBuild(
+      { contract: contract({ checks: { gate: resultCheck('specs/gate.json', { required_cases: ['state'] }) }, obligations: { state: obligation('gate', { cases: ['state'] }) } }), files: { 'specs/gate.json': spec(RESULT([{ id: 'state', outcome: 'pass' }])) } },
+      async (root) => {
+        await runCheck(root, 'gate', 0);
+        const secret = '/private/customer/project';
+        const grown = contract({
+          checks: { gate: resultCheck('specs/gate.json', { required_cases: ['state', secret] }) },
+          obligations: { state: obligation('gate', { cases: ['state'] }), other: obligation('gate', { cases: [secret] }) },
+        });
+        put(root, '.gcg/contract.json', JSON.stringify(grown, null, 2) + '\n');
+        const a = await assess(root);
+        assert.equal(a.code, 0, a.why);
+        assert.equal(ob(a.json, 'other').outcome, 'not_run');
+        assert.deepEqual(ob(a.json, 'other').missing_cases, ['<path>']);
+        assert.ok(!a.out.includes(secret), 'the path is nowhere in the document');
+        const file = readFileSync(join(root, '.gcg', 'assessments', `${a.json.id}.json`), 'utf8');
+        assert.ok(!file.includes(secret), 'nor in the file');
+      },
+    ));
+
+  test('6: a folder called handover.json does not make a run of a check into a person\'s report', T, () =>
+    withBuild({}, async (root) => {
+      const run = await runCheck(root, 'unit', 0);
+      const id = begun(root, 'unit', later(run.finished, 1000));
+      mkdirSync(join(runsDir(root), id, 'handover.json'));
+      const a = await assessOk(root);
+      assert.deepEqual(a.pending_observations, []);
+      assert.equal(ob(a, 'unit-ok').attempt?.id, id);
+      assert.equal(ob(a, 'unit-ok').outcome, 'inconclusive');
+      assert.equal(a.decision, 'blocked');
+    }));
+
+  test('7: a finished run begun after an attempt supersedes it, also when an older run finishes last', T, () =>
+    withBuild({}, async (root) => {
+      const a1 = await runCheck(root, 'unit', 0);
+      await delay(20);
+      const c = await runCheck(root, 'unit', 0);
+      assert.ok(Date.parse(c.started) > Date.parse(a1.started) + 1);
+      // The older run is made the one that finished last, as a slow run would have been.
+      rewriteReceipt(root, a1.id, (r) => { r.finished = later(c.finished, 1000); });
+      const b = begun(root, 'unit', later(a1.started, 1));
+      const a = await assessOk(root);
+      const o = ob(a, 'unit-ok');
+      assert.equal(o.receipt, a1.id, 'the newest finished receipt is still the one assessed');
+      assert.equal(o.attempt, null, 'the run begun after the attempt finished: the attempt is answered');
+      assert.equal(o.outcome, 'pass');
+      assert.deepEqual(a.incomplete_runs, [b]);
+      assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+    }));
+
+  test('9: an attempt begun at the same instant as the receipt\'s run counts: the records cannot say which was last', T, () =>
+    withBuild({}, async (root) => {
+      const run = await runCheck(root, 'unit', 0);
+      const id = begun(root, 'unit', run.started);
+      const a = await assessOk(root);
+      assert.equal(ob(a, 'unit-ok').attempt?.id, id);
+      assert.equal(a.decision, 'blocked');
+    }));
+
+  test('12: the blocker says what is wrong with the later run, not that it is unfinished', T, () =>
+    withBuild({}, async (root) => {
+      await runCheck(root, 'unit', 0);
+      await delay(5);
+      const second = await runCheck(root, 'unit', 0);
+      put(root, `.gcg/runs/${second.id}/receipt.json`, '{}\n');
+      const a = await assessOk(root);
+      assert.ok(a.blockers.some((b) => b.includes(`a later run (${second.id}): its receipt cannot be read`)), JSON.stringify(a.blockers));
+      assert.ok(!a.blockers.some((b) => b.includes('unfinished')), JSON.stringify(a.blockers));
+    }));
+
+  test('13: the earlier failure is in the document\'s history and in the text\'s, each on its own', T, () =>
+    withBuild({ contract: contract({ checks: { flaky: proc(['checks/flaky.mjs', 'scratch/count.txt']) } }) }, async (root) => {
+      const first = await runCheck(root, 'flaky', 1);
+      await runCheck(root, 'flaky', 0);
+      const doc = (await gcg(root, 'status')).json;
+      assert.deepEqual(ob(doc, 'flaky-ok').earlier, [{ id: first.id, outcome: 'fail' }]);
+      assert.ok(ob(doc, 'flaky-ok').qualifications.some((q) => q === `runner: an earlier run on the same inputs ended fail (${first.id})`));
+      const shown = await start(root, ['status'], { json: false }).done;
+      assert.ok(shown.out.includes(`earlier: fail (${first.id})`), shown.why);
+      assert.ok(shown.out.includes(`qualified: runner: an earlier run on the same inputs ended fail (${first.id})`), shown.why);
+    }));
+
+  test('14: the line that says where the assessment was saved is printed once, and last', T, () =>
+    withBuild({}, async (root) => {
+      await runCheck(root, 'unit', 0);
+      const shown = await start(root, ['assess', '--boundary', 'release'], { json: false }).done;
+      const lines = shown.out.replace(/\r?\n$/, '').split(/\r?\n/);
+      assert.match(lines[lines.length - 1], /^Assessment saved: \.gcg\/assessments\/[^\s/]+\.json$/, shown.why);
+      assert.equal(lines.filter((l) => l.includes('Assessment saved')).length, 1);
+      const status = await start(root, ['status'], { json: false }).done;
+      const last = status.out.replace(/\r?\n$/, '').split(/\r?\n/).pop();
+      assert.equal(last, 'Nothing saved: a status writes no assessment.');
+    }));
+
+  test('15: a report that cannot be read leaves the older report\'s row as it was', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { unit: passCheck() }, obligations: { 'unit-ok': obligation('unit'), phone: observation({ artifact: 'dist/app.html' }) }, requires: ['unit-ok', 'phone'] }),
+        files: { 'dist/app.html': '<html>a</html>\n' },
+      },
+      async (root) => {
+        await runCheck(root, 'unit', 0);
+        const first = await handover(root, 'phone', 'dist/app.html');
+        await report(root, first, 'pass');
+        const second = await handover(root, 'phone', 'dist/app.html');
+        await report(root, second, 'pass');
+        put(root, `.gcg/runs/${second}/receipt.json`, '{}\n');
+        const a = await assessOk(root);
+        const o = ob(a, 'phone');
+        assert.equal(o.receipt, first);
+        assert.equal(o.outcome, 'pass');
+        assert.equal(o.attempt, null, 'a report is no run of a check');
+        assert.deepEqual(a.untied_runs, []);
+        assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
       },
     ));
 });

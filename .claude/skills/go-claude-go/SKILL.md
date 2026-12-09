@@ -330,7 +330,7 @@ alone, plan by plan; the checks below still apply.
   released unreviewed, and say so in the first lines of the closeout.
 - **Verify like a user.** The production build, not the dev server; a real browser, device
   or shell, not a mock. A check that cannot fail is not evidence: show a new test failing
-  once, and before the first review round break each part of the product once
+  once, and before the first review round break each output path of the product once
   (`references/briefs.md`). Report only what you ran; write down what you could not verify.
 - **Keep the record current.** Plans carry their own progress, surprises and decisions,
   written when they happen. A fresh agent must be able to pick up any plan from the plan.

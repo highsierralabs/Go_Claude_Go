@@ -55,7 +55,9 @@ None so far.
 
 One row per review round, added when the round comes back. "Model as reported" is read
 from the reviewing tool's own output, not from the command that was typed; "When" is the
-time the output was written, read from the file.
+time the output was written, read from the file. That is the time of the file, not of the
+round's start, and copying or rewriting the file changes it: say which event a time
+belongs to, prefer the event's own record, and where none is left write "unknown".
 
 | Round | When | What was reviewed | Reviewer | Model as reported | Findings | Confirmed | Fixed in |
 |---|---|---|---|---|---|---|---|
