@@ -330,7 +330,8 @@ alone, plan by plan; the checks below still apply.
   released unreviewed, and say so in the first lines of the closeout.
 - **Verify like a user.** The production build, not the dev server; a real browser, device
   or shell, not a mock. A check that cannot fail is not evidence: show a new test failing
-  once. Report only what you ran, and write down what you could not verify.
+  once, and before the first review round break each part of the product once
+  (`references/briefs.md`). Report only what you ran; write down what you could not verify.
 - **Keep the record current.** Plans carry their own progress, surprises and decisions,
   written when they happen. A fresh agent must be able to pick up any plan from the plan.
 - **Leave the machine as you found it.** Stop the servers, watchers and test runners your
@@ -448,8 +449,7 @@ is listed as unverifiable here with the reason, every plan is `done` or `abandon
 its outcome written, the gate (with `plans-check --unowned`) and every release check the
 design lists outside it are green over the committed tree, and the last round of review
 section 6 calls for and the stranger's-eyes testing found nothing that matters in the
-product. "It runs" is not
-finished, and neither is "the first version works".
+product. "It runs" is not finished, and neither is "the first version works".
 
 The last plan is the release task. It owns and writes:
 

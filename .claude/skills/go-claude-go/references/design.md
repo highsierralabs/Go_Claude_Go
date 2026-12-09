@@ -71,6 +71,17 @@ evidence tags in use.
    of product came with about 7,000 lines of checks, and five of six review rounds found
    nothing in the product.
 
+   The least elaborate evidence still has to be about the thing the requirement names. A
+   check that reads the program's state (a value through a test hook, a field of a store)
+   carries what the state is, not what is drawn or played from it. A requirement about
+   what the user sees needs at least one check that reads the picture itself, however
+   crudely: that something is drawn, and that it differs when the selection, the time or
+   the view changes. Crude is not a classifier: it counts and compares, and judges nothing
+   about the look, which stays with the inspection. Say in each row which of the two a
+   check reads. On the second build with a harness every browser case read the view
+   through the test hook: a renderer that drew nothing passed all 28 of them, and the
+   picture rested on one look at stills at the release.
+
    When the build uses the evidence harness, each requirement's
    row also says what kind of evidence it will have, what the evidence must be about and
    in what environment, and which requirements will have no receipt

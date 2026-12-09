@@ -1,9 +1,12 @@
 # The evidence harness
 
 Read this when a build uses the evidence harness (SKILL.md section 3 says when). It is a
-pilot, observe mode only. It has been replayed on one finished build and used through one
-live one (Synthwave Postcard 4k, 2026-12-08, with runner 0.2.0; the record is that
-build's run log). That run showed the receipts, the staleness reasons and a person's
+pilot, observe mode only. It has been replayed on one finished build and used through two
+live ones. The second (Synthwave Hologram Viewer, 2026-12-08, with runner 0.3.0) logged
+two incidents for it: I-01, a check's rounding tolerance read as a qualification, and
+I-03, `assess` run twice for its table and its document; both are answered in "While
+building" and "At the release" below. The first was Synthwave Postcard 4k (2026-12-08,
+with runner 0.2.0; the record is that build's run log). That run showed the receipts, the staleness reasons and a person's
 report tied to a file's hash doing what this page says. Its run log also holds three
 incidents for this harness: I-03, a scrub fault, fixed in 0.2.1; I-05, a table too
 repetitive to read; and I-07, one receipt listed many times and one check made stale by
@@ -85,7 +88,21 @@ has you run it: your own run of a task's check before you commit, the gate after
 the release checks. The runner prints what the check printed (the last 200 lines of a
 long one) and then its own line. Read the check's lines as you would have without the
 runner: a line that qualifies a pass (a retry, a fallback, a skipped case) is still yours
-to notice and to write down, and a plain command's receipt does not hold it. An executor
+to notice and to write down, and a plain command's receipt does not hold it.
+
+A qualification is something that happened in this run and makes this pass weaker than a
+plain one: a retry, a fallback, a skipped case, an input that changed. A margin the check
+always compares with (a rounding tolerance, a floor, a size it allows) is its method: it
+belongs in the case's description and in the design's verification table, and a check
+does not report it as a qualification, or every pass is qualified and the word says
+nothing. Tell the executor that writes the checks which is which. A check that reports
+its method as a qualification gives an `inconclusive` receipt until the policy permits
+the text: either change the check so it stops, or permit the text word for word, and
+record which in the decision log. On the second live build a case reported a 1e-9
+rounding tolerance this way, and the first gate receipt was inconclusive for a gate that
+had passed.
+
+An executor
 may run a registered check through the runner too and
 give the receipt's id in its report; that receipt does not stand in for your own run. A
 check that fails or is inconclusive is recorded as that: do not delete a run folder, do
@@ -108,7 +125,11 @@ with what would resolve it; a passing debugging hunch does not.
    on a check that is not `current`, run the check. For an observation that is not
    `current` there is nothing to run: hand the file over again and record the new report,
    or leave it and name it under "Not verified, and why".
-2. Run `assess --boundary release`. Put its table in the run log's closeout under
+2. Run `assess --boundary release`, once and without `--json`. It prints the table and
+   writes the document as it does: the document is the newest file in
+   `.gcg/assessments/`, and its name is the assessment's id. Read it there. Running
+   `assess` again with `--json` to see the document writes a second assessment with
+   another id, and the closeout then has two to choose from. Put its table in the run log's closeout under
    "Verified, and how", together with the notes printed under it: a row that says `Q1`
    means nothing without the line that says what `Q1` is, and a pass copied without its
    qualifications reads as more than it is. Say there that the assessment is observe mode and covers only
@@ -645,6 +666,11 @@ margin, as the design reference shows, and the ids are read.
     `inconclusive`. A `process` check that exits 0 is a `pass` whatever it wrote.
   - An incomplete run is listed under the table and changes no row: an obligation whose
     check was interrupted shows its last finished receipt.
+- A fourth, seen after the second live build, to be settled with those three: an
+  obligation added to the contract after its check last ran shows that receipt's outcome
+  (`pass`) with evidence `stale` and the note that the receipt does not hold its cases.
+  The decision is rightly `blocked`, but the outcome column says pass for cases that
+  have never run.
 - Two source lines of the runner are marked `// mutation-point: freshness` and
   `// mutation-point: qualifications`. They exist so that a test can switch each safeguard
   off in a copy and show that its fixture then fails. They are constants, not settings.

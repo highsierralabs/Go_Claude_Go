@@ -128,6 +128,41 @@ test('after the first live build: a check is fixed for three reasons, and a roun
   assert.match(reference, /together with the notes printed under it/, 'the harness reference: the closeout takes the notes with the table');
 });
 
+test('after the second live build: the picture is checked, each part is broken once, and times come from the clock', () => {
+  // The review of the second pilot: every browser case read the view through a test hook and a
+  // renderer that drew nothing passed the gate; the stranger's-eyes tester was handed the notes
+  // for agents; a quoted private name stopped the release push; two times were estimates; a
+  // tolerance read as a qualification; and the assessment was written twice.
+  const designText = read('references/design.md');
+  assert.match(designText, /carries what the state is, not what is drawn or played from it/, 'the design reference: a state check is about the state');
+  assert.match(designText, /needs at least one check that reads the picture itself, however\s+crudely/, 'the design reference: one check reads the picture');
+  assert.match(designText, /Crude is not a classifier/, 'the design reference: the proportion rule stands');
+  assert.match(designText, /Do not build a classifier so\s+that every requirement has an automated check/, 'the design reference: no classifier');
+  const briefs = read('references/briefs.md');
+  assert.match(briefs, /^## Breaking it on purpose$/m, 'the brief reference: the section');
+  assert.match(briefs, /That shows the case can fail\. It\s+does not show what the cases together miss/, 'the brief reference: a fault per case');
+  assert.match(briefs, /A fault that every case passes is a gap/, 'the brief reference: a fault per part');
+  assert.match(briefs, /name it in the\s+design's verification table as resting on an inspection/, 'the brief reference: a gap is closed or named');
+  assert.match(briefs, /a folder of its own outside the build folder/, 'the brief reference: where the stranger works');
+  assert.match(briefs, /to say\s+what it saw of how the product was made/, 'the brief reference: the stranger says what it saw');
+  assert.match(briefs, /A private string is never written down/, 'the brief reference: a private string');
+  assert.match(briefs, /asks for the file and line of a hit, never the\s+text/, 'the brief reference: a hit is reported by place');
+  const skillText = read('SKILL.md');
+  assert.match(skillText, /before the first review round break each part of the product once\s+\(`references\/briefs\.md`\)/, 'section 6 points to it');
+  assert.match(skillText, /A check that cannot fail is not evidence/, 'section 6 keeps the older rule');
+  const template = read('assets/run-log-template.md');
+  assert.match(template, /a time is written after its event/, 'the run log: no time ahead');
+  assert.match(template, /^\| Closeout written \|/m, 'the run log: the closeout says when it was written');
+  assert.doesNotMatch(template, /^\| Finished \|/m, 'the run log: no finish time before the release');
+  assert.match(template, /"When" is the\s+time the output was written, read from the file/, 'the run log: a round is timed by its output');
+  const reference = read('references/evidence-harness.md');
+  assert.match(reference, /A margin the check\s+always compares with .* is its method/, 'the harness reference: a tolerance is the method');
+  assert.match(reference, /either change the check so it stops, or permit the text word for word/, 'the harness reference: what to do when one is reported');
+  assert.match(reference, /Run `assess --boundary release`, once and without `--json`/, 'the harness reference: assess once');
+  assert.match(reference, /the document is the newest file in\s+`\.gcg\/assessments\/`/, 'the harness reference: where the document is');
+  assert.match(reference, /used through two\s+live ones/, 'the harness reference: both pilots are on record');
+});
+
 test('plain ASCII plus the section sign, LF line endings', () => {
   // The section sign is how the builds cite architecture.md, so the references use it.
   for (const file of files) {

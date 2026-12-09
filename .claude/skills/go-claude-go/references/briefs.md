@@ -30,6 +30,11 @@ Whatever the role, the brief says:
   a throwaway profile folder in the build's ignored scratch space, never the operator's
   own profile. Nothing is installed machine-wide or changed outside the build folder
   without your say; an agent that needs a tool reports it.
+- **A private string is never written down.** When a task is to check that a name, a path
+  or an address is absent (the account name, this machine's name, a home folder), the
+  brief describes it in those words and asks for the file and line of a hit, never the
+  text. A plan or a report that quotes the string has put it in the tree: on one build
+  that refused the release push, and two commits had to be made again.
 - **Incidents go in the report.** Anything that went wrong with the run itself (a tool that
   failed for no fault of the work, a process found left running, work lost and redone),
   under its own heading.
@@ -104,8 +109,34 @@ for anything that should not leave the machine.
 **Stranger's-eyes tester.** Uses the build as a newcomer would, with no knowledge of the
 code: a built copy of the production build, served or installed separately from the tree
 the executors are editing (a dev server reloads under a tester when someone saves a file).
-Asked to try to do what `architecture.md` section 1 promises, and to report what
-confused, broke, looked wrong or was slow, with the steps to see it again.
+The copy is in a folder of its own outside the build folder, and the tester works there:
+an agent started inside the build folder is handed `AGENTS.md` before it has looked at
+anything, and is then no stranger. This brief is the exception to "Where" above: it
+points at the copy and at nothing in the build, and carries what `architecture.md`
+section 1 promises as text. Asked to try to do what is promised, and to report what
+confused, broke, looked wrong or was slow, with the steps to see it again, and to say
+what it saw of how the product was made (source, the design, notes for agents), if
+anything. Enter that in the run log beside its findings.
+
+## Breaking it on purpose
+
+Two different things are shown by a fault put into a copy of the product, and a build
+needs both before its first review round.
+
+- **Each case fails once.** The executor that writes a check breaks, for each case, the
+  thing that case is about, and shows the case failing. That shows the case can fail. It
+  does not show what the cases together miss.
+- **Each part is broken once.** You, or an agent that did not write the checks, put one
+  fault a user would notice into each part of the product that draws, sounds, stores or
+  sends (each module of the design's map that is not pure data), build a copy outside
+  the tree, and run the whole check on it. A fault that every case passes is a gap. Close
+  it with the crudest case that fails on it (`design.md`, section 6), or name it in the
+  design's verification table as resting on an inspection; do not leave it unsaid. Put
+  the list of faults and what each did in the plan that owns the check.
+
+On the second build with a harness every case had been shown to fail, all through faults
+in the input and the state, and none through a fault in the renderer; eight faults there
+passed the whole gate until two cases read the picture.
 
 ## When a report comes back
 

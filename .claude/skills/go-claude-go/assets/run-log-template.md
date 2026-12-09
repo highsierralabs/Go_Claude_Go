@@ -3,7 +3,9 @@
 The record of how this build was run: what was asked for, what was agreed, what changed,
 and what went wrong along the way. Written only by the orchestrating agent, at the time
 each thing happens. Times are read from the clock when the thing happens, never
-estimated ahead. The design is in [architecture.md](../architecture.md); the work is in
+estimated ahead: a time is written after its event, from the clock or from the event's own
+record (a file's time, a commit's), and a row for something still to come stays empty.
+The design is in [architecture.md](../architecture.md); the work is in
 [plans/](../plans/README.md).
 
 This build was started with the `go-claude-go` skill. An agent picking the run up reads
@@ -52,7 +54,8 @@ None so far.
 ## Reviews
 
 One row per review round, added when the round comes back. "Model as reported" is read
-from the reviewing tool's own output, not from the command that was typed.
+from the reviewing tool's own output, not from the command that was typed; "When" is the
+time the output was written, read from the file.
 
 | Round | When | What was reviewed | Reviewer | Model as reported | Findings | Confirmed | Fixed in |
 |---|---|---|---|---|---|---|---|
@@ -85,7 +88,7 @@ None so far.
 
 | | |
 |---|---|
-| Finished | YYYY-MM-DD HH:MM |
+| Closeout written | YYYY-MM-DD HH:MM, from the clock as this row is written. The release comes after this commit, so no finish time is written here: the tag and the push carry their own, and the closing report gives the finish as read then |
 | Release tag | `slug-v1.0.0` |
 | Gate | the command and its result over the release commit |
 | Release checks | each check the design lists outside the gate, by its command, and its result over the release commit |
