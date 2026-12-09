@@ -311,12 +311,13 @@ alone, plan by plan; the checks below still apply.
   one round on the product and one on its fixes; a larger one repeats until a round finds
   nothing that matters in the product. Past that, run a round only when product code has
   changed since the last one, and on that change alone. A finding in a check, a test or a
-  tool is fixed when a plausible mistake in the product would slip past it; otherwise
-  write it down as a limit and move on. Do not spend rounds hardening the checks.
-- **Keep review files where the reviewer cannot read them.** The requests, the
-  reviewer's output and your notes on what you confirmed or dismissed go outside the
-  build folder, not in its scratch: a reviewer that reads your last triage is no longer
-  independent.
+  tool is fixed when a plausible mistake in the product would slip past it, when it
+  rejects the product as it is, or when it reports what it did not measure; show the fix
+  as a test that fails once and then passes, not with another round. Otherwise write it
+  down as a limit and move on. Do not spend rounds hardening the checks.
+- **Keep review files outside the build folder, not in its scratch:** the requests, the
+  reviewer's output, your triage. The run log and the plans hold triage too, so see
+  `references/briefs.md` for what each kind of round is given and what to call it.
 - **Review rounds go to the reviewer the local notes name, every round.** That includes
   the rounds on the fixes and any review you add earlier in the build. A review by another
   Claude agent does not stand in for it: the operator chose that reviewer because it is a

@@ -54,7 +54,24 @@ evidence tags in use.
    what it covers: a release needs the gate and each of these, and the closeout reports
    each by name. A gate that shortens the output of its members keeps every line that
    qualifies a pass (a retry, a fallback, a skipped case): a pass that hides how it passed
-   reads as more than it is. When the build uses the evidence harness, each requirement's
+   reads as more than it is.
+
+   Choose the least elaborate evidence that can carry each requirement, and choose it
+   here, where the operator approves it. Automate what is cheap and repeats: a size, a
+   fact about the file, errors, requests, whether a control does what it says. For what a
+   person judges by looking (a composition, whether a scene looks right), a recorded
+   inspection is usually sounder than a detector written for the purpose. Say who looks
+   (you, or the operator), at what, at which sizes and in which browsers, and what would
+   count as wrong. An inspection of yours goes in the closeout with the screenshots it
+   used; it is not a person's report and has no receipt. Do not build a classifier so
+   that every requirement has an automated check. When a check grows more intricate than
+   the behaviour it checks, change its method before extending it again, and record the
+   limit. A small file is not by that alone low stakes: what a requirement protects
+   decides how strong its evidence must be. On the first build with a harness, 207 lines
+   of product came with about 7,000 lines of checks, and five of six review rounds found
+   nothing in the product.
+
+   When the build uses the evidence harness, each requirement's
    row also says what kind of evidence it will have, what the evidence must be about and
    in what environment, and which requirements will have no receipt
    (`evidence-harness.md`, "In the design"). The operator approves that table with the

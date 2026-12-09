@@ -94,8 +94,38 @@ test('review rounds are counted from the product, and review files stay outside 
   assert.match(skillText, /fixed when a plausible mistake in the product would slip past it/, 'section 6: a finding in a check');
   assert.doesNotMatch(skillText, /Repeat until a round finds nothing that matters\./, 'the rule with no ceiling is gone');
   assert.match(skillText, /one round of review plus one on its fixes \(section 6\)/, 'section 1 agrees with section 6');
-  assert.match(skillText, /go outside the\s+build folder, not in its scratch/, 'section 6: where review files go');
-  assert.match(read('references/briefs.md'), /outside the build folder/, 'the reviewer brief says it too');
+  assert.match(skillText, /Keep review files outside the build folder, not in its scratch/, 'section 6: where review files go');
+  assert.match(read('references/briefs.md'), /outside\s+the build folder/, 'the reviewer brief says it too');
+});
+
+test('after the first live build: a check is fixed for three reasons, and a round says what it was given', () => {
+  // The review of the pilot: a check matters when a defect slips past it, when it rejects the
+  // product that exists, or when it reports what it did not measure; its fix is shown by a test,
+  // not by another round. And moving review files out of the build folder is not a boundary.
+  const skillText = read('SKILL.md');
+  assert.match(skillText, /a larger one repeats until a round finds\s+nothing that matters in the product/, 'section 6: the larger build keeps its rule');
+  assert.match(skillText, /when it\s+rejects the product as it is, or when it reports what it did not measure/, 'section 6: the two other reasons');
+  assert.match(skillText, /show the fix\s+as a test that fails once and then passes, not with another round/, 'section 6: how a check fix is verified');
+  assert.match(skillText, /Do not spend rounds hardening the checks\./, 'section 6: the rule against hardening stays');
+  assert.match(skillText, /The run log and the plans hold triage too/, 'section 6: outside the folder is not blind');
+  assert.doesNotMatch(skillText, /is no longer\s+independent/, 'the claim the move could not support is gone');
+  const briefs = read('references/briefs.md');
+  assert.match(briefs, /There are two kinds of round, and they are given different things/, 'the reviewer brief: two kinds');
+  assert.match(briefs, /it gets none of your triage, no earlier round's findings and\s+not the run log's notes on them/, 'the reviewer brief: a round that looks for defects');
+  assert.match(briefs, /gets the product, its tests, the design and the contracts/, 'the reviewer brief: the copy holds the contracts');
+  assert.match(briefs, /it checks the fix and is not a\s+second independent look/, 'the reviewer brief: a round on fixes');
+  assert.match(briefs, /The count\s+of rounds is not a release rule/, 'the reviewer brief: a blocker outlives the count');
+  assert.match(briefs, /say so in the run log's Reviews table/, 'the reviewer brief: exposure is recorded');
+  const designText = read('references/design.md');
+  assert.match(designText, /Choose the least elaborate evidence that can carry each requirement/, 'the design reference: proportion');
+  assert.match(designText, /it is not a person's report and has no receipt/, 'the design reference: an inspection is not an observation');
+  assert.match(designText, /A small file is not by that alone low stakes/, 'the design reference: size is not stakes');
+  const reference = read('references/evidence-harness.md');
+  assert.doesNotMatch(reference, /not yet used through a live\s+one/, 'the harness reference no longer says it is untried');
+  assert.match(reference, /an input set of its own/, 'the harness reference: a check that runs alone');
+  assert.doesNotMatch(reference, /the manual procedure covers them/, 'the harness reference claims nothing for requirements with no receipt');
+  assert.match(reference, /a requirement listed there is not thereby verified by hand/, 'the harness reference: no receipt is not a hand check');
+  assert.match(reference, /together with the notes printed under it/, 'the harness reference: the closeout takes the notes with the table');
 });
 
 test('plain ASCII plus the section sign, LF line endings', () => {

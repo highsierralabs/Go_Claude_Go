@@ -26,7 +26,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandBraces, globToRegExp, readPlans } from './plans-check.mjs';
 
-export const VERSION = 'gcg-evidence 0.2.1';
+export const VERSION = 'gcg-evidence 0.3.0';
 
 // Each of these two lines exists so that a test can switch one safeguard off in a copy of this
 // file and show that its fixture then fails. They are constants, not settings.
@@ -695,7 +695,9 @@ function judge(check, state, result) {
   if (state.timed_out) return ['inconclusive', [`the timeout of ${check.timeout_s} s was reached and the process tree was ended`]];
   if (state.interrupted) return ['inconclusive', ['the runner was interrupted']];
   if (state.exit === null) return ['inconclusive', [`the process was ended by ${state.signal ?? 'a signal'}`]];
-  if (state.exit !== 0) return ['fail', [`the process exited ${state.exit}`]];
+  // The exit status decides; the cases a result file reported as failed are named beside it, so
+  // that the receipt says what failed and not only that something did.
+  if (state.exit !== 0) return ['fail', [`the process exited ${state.exit}${result.failed?.length ? `; failed: ${result.failed.join(', ')}` : ''}`]];
   if (check.adapter === 'process') return ['pass', ['the process exited 0; that is all a "process" check establishes']];
   if (result.failed?.length) return ['fail', [`failed: ${result.failed.join(', ')}${result.problem ? `; and ${result.problem}` : ''}`]];
   if (result.problem) return ['inconclusive', [result.problem]];
@@ -1227,7 +1229,9 @@ export function evaluate(root) {
     // Free text is scrubbed here as it is in a receipt; ids are left as they are.
     blockers: scrub.deep(blockers),
     obligations: obligations.map((o) => ({ ...o, reasons: scrub.deep(o.reasons), qualifications: scrub.deep(o.qualifications) })),
-    receipts: obligations.filter((o) => o.required && o.receipt).map((o) => o.receipt),
+    // Each receipt once, in the order the obligations first name it: a receipt many obligations
+    // rest on is still one receipt to keep.
+    receipts: [...new Set(obligations.filter((o) => o.required && o.receipt).map((o) => o.receipt))],
     exceptions: [],
     coverage,
     open_items: open.map((i) => ({ ...scrub.deep(i), id: i.id, obligation: i.obligation })),
@@ -1252,7 +1256,74 @@ function assess(root) {
 
 const cell = (s) => String(s).replaceAll('|', '/').replace(/\s+/g, ' ');
 
+const NOTE_KINDS = [['Q', 'qualified'], ['N', null], ['H', 'earlier']];
+
+/** The notes of one row by kind: its qualifications, its reasons, and its earlier receipts as one line. */
+function rowNotes(o) {
+  return { Q: o.qualifications, N: o.reasons, H: o.earlier.length ? [o.earlier.map((e) => `${e.outcome} (${e.id})`).join(', ')] : [] };
+}
+
+/** "Q1-Q3, Q5": runs of consecutive numbers under one letter. */
+function labelRuns(letter, numbers) {
+  const out = [];
+  for (let i = 0; i < numbers.length; i++) {
+    let j = i;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j++;
+    out.push(j > i ? `${letter}${numbers[i]}-${letter}${numbers[j]}` : `${letter}${numbers[i]}`);
+    i = j;
+  }
+  return out.join(', ');
+}
+
+/**
+ * The notes that two or more rows of one receipt carry in exactly the same words, so that the
+ * table can name each by a short label and print it once underneath. Shared means the same
+ * receipt and the same text: the same words under another receipt are that receipt's, and stay
+ * apart. This is how the text is laid out and nothing else; the document is not changed.
+ */
+function sharedNotes(doc) {
+  const byReceipt = new Map();
+  for (const o of doc.obligations) {
+    if (!o.receipt) continue;
+    if (!byReceipt.has(o.receipt)) byReceipt.set(o.receipt, { rows: [], notes: new Map() });
+    const group = byReceipt.get(o.receipt);
+    group.rows.push(o.id);
+    const mine = rowNotes(o);
+    for (const [letter] of NOTE_KINDS) {
+      for (const text of mine[letter]) {
+        const key = `${letter}\n${text}`;
+        if (!group.notes.has(key)) group.notes.set(key, { letter, text, rows: [] });
+        // A row that says a thing twice is one row: shared means carried by two rows or more.
+        const rows = group.notes.get(key).rows;
+        if (!rows.includes(o.id)) rows.push(o.id);
+      }
+    }
+  }
+  const next = { Q: 0, N: 0, H: 0 };
+  const labels = new Map(); // receipt id -> Map(kind and text -> number)
+  const sections = [];
+  for (const [receipt, group] of byReceipt) {
+    const shared = [...group.notes.entries()].filter(([, n]) => n.rows.length > 1);
+    if (!shared.length) continue;
+    labels.set(receipt, new Map());
+    const section = { receipt, items: [] };
+    for (const [letter] of NOTE_KINDS) {
+      for (const [key, n] of shared.filter(([, x]) => x.letter === letter)) {
+        const number = ++next[letter];
+        labels.get(receipt).set(key, number);
+        section.items.push({ ...n, number, all: n.rows.length === group.rows.length });
+      }
+    }
+    sections.push(section);
+  }
+  return { labels, sections };
+}
+
 function table(doc) {
+  // Under the table a note is one line of a list: a line break would end it, and nothing else
+  // in it is touched. (A table cell also has to give up its pipes and runs of spaces.)
+  const oneLine = (s) => String(s).replace(/[\r\n]+/g, ' ');
+  const { labels, sections } = sharedNotes(doc);
   const lines = [];
   lines.push(`# Evidence: the ${doc.boundary} boundary`);
   lines.push('');
@@ -1262,13 +1333,39 @@ function table(doc) {
   lines.push('| Obligation | Requirement | Needed | Outcome | Evidence | Receipt | Notes |');
   lines.push('|---|---|---|---|---|---|---|');
   for (const o of doc.obligations) {
-    const notes = [...o.qualifications.map((q) => `qualified: ${q}`), ...o.reasons, ...(o.earlier.length ? [`earlier: ${o.earlier.map((e) => `${e.outcome} (${e.id})`).join(', ')}`] : [])];
+    const mine = rowNotes(o);
+    const known = labels.get(o.receipt) ?? new Map();
+    const refs = [];
+    const own = [];
+    for (const [letter, word] of NOTE_KINDS) {
+      const numbers = [];
+      for (const text of mine[letter]) {
+        const number = known.get(`${letter}\n${text}`);
+        if (number === undefined) own.push(word ? `${word}: ${text}` : text);
+        else if (!numbers.includes(number)) numbers.push(number);
+      }
+      if (numbers.length) refs.push(labelRuns(letter, numbers.sort((a, b) => a - b)));
+    }
+    const notes = [...refs, ...own];
     lines.push(`| ${cell(o.id)} | ${o.requirement ?? '-'} | ${o.required ? 'yes' : 'no'} | ${o.outcome} | ${o.applicability}${o.integrity === 'ok' ? '' : `, integrity ${o.integrity}`} | ${o.receipt ?? '-'} | ${cell(notes.join('; ') || '-')} |`);
   }
   lines.push('');
+  if (sections.length) {
+    lines.push('Notes that rows of one receipt share, each printed once (Q a qualification, N a reason, H earlier receipts of the same check or obligation):');
+    for (const s of sections) {
+      lines.push('', `Receipt ${s.receipt}:`);
+      for (const n of s.items) {
+        const word = NOTE_KINDS.find(([letter]) => letter === n.letter)[1];
+        lines.push(`- ${n.letter}${n.number}${word ? `, ${word}` : ''} (${n.all ? `all ${n.rows.length} rows of this receipt` : `rows ${n.rows.join(', ')}`}): ${oneLine(n.text)}`);
+      }
+    }
+    lines.push('');
+  }
   if (doc.coverage) {
     lines.push(`Requirements with an obligation: ${doc.coverage.covered.join(', ') || 'none'}.`);
-    lines.push(`Requirements the receipts say nothing about (the manual procedure covers them): ${doc.coverage.manual.join(', ') || 'none'}.`);
+    lines.push(doc.coverage.manual.length
+      ? `Requirements with no obligation: ${doc.coverage.manual.join(', ')}. Whether they were verified by hand is outside this ${doc.id ? 'assessment' : 'status'}: see the design and the closeout.`
+      : 'Requirements with no obligation: none.');
     if (doc.coverage.unknown.length) lines.push(`Requirement ids the design does not have: ${doc.coverage.unknown.join(', ')}.`);
   }
   if (doc.blockers.length) {

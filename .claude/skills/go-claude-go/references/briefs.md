@@ -81,10 +81,23 @@ the line and what would show the defect, so each can be confirmed or dismissed. 
 finding yourself before it goes to the owning plan; a reviewer can be wrong. Review the
 fixes too; a second round on changed code has found as much as the first. How many
 rounds, and which findings in a check are worth a fix, is in SKILL.md section 6: say in
-the request which paths are the product and that a finding there comes first. Keep the
-request, the reviewer's output and your triage outside the build folder, and give the
-request to the reviewer directly; a later round must not be able to read an earlier
-round's findings or what you made of them. When the
+the request which paths are the product and that a finding there comes first. The count
+of rounds is not a release rule: a finding that blocks the release is fixed or the build
+pauses, however many rounds have run. A round beyond the count gets a row in the run
+log's Reviews table like any other, and "What was reviewed" there names the change or the
+defect that called for it.
+
+There are two kinds of round, and they are given different things. A round that looks
+for defects gets the product, its tests, the design and the contracts, as a list of paths
+or, better, a copy of only those files; it gets none of your triage, no earlier round's findings and
+not the run log's notes on them. A round on fixes gets each finding, what shows it and
+the changed paths: it is meant to know the defect, so it checks the fix and is not a
+second independent look. Keep the requests, the reviewer's output and your triage outside
+the build folder, and give the request to the reviewer directly. That keeps them out of
+the build's scratch and no more: a reviewer that can read the build folder can read the
+run log and the plans, which record triage too. Call a round unprimed only as far as what
+it was given supports, and where a round saw earlier findings, by design or by accident,
+say so in the run log's Reviews table. When the
 reviewer is an outside service, send it the build's own files only, and check them first
 for anything that should not leave the machine.
 

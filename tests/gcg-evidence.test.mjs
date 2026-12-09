@@ -2317,3 +2317,246 @@ describe('gcg-evidence: the first live build', { concurrency: 4 }, () => {
       assert.ok(text.out.includes('- r1-release-file: outcome not_run'), text.why);
     }));
 });
+
+// What the first live build asked of the runner (its run log's incidents I-05 and I-07, and the
+// review of the pilot): a table a person can read without cutting it, a receipt list with no
+// repeats, a failed check that names its cases, coverage wording that claims nothing, and evidence
+// that goes stale only when its own inputs change. The layout tests read the text output; the
+// document behind it must still hold every note on every obligation.
+describe('gcg-evidence: after the first live build', { concurrency: 4 }, () => {
+  const QUAL = 'no live resize: each size was checked on a fresh page';
+  const SPEC = spec(RESULT([{ id: 'a', outcome: 'pass', qualifications: [QUAL] }, { id: 'b', outcome: 'pass' }]));
+  const qualified = (path) => resultCheck(path, { required_cases: ['a', 'b'], permitted_qualifications: [QUAL] });
+  const twoOn = (check) => ({ [`${check}-a`]: obligation(check, { cases: ['a'] }), [`${check}-b`]: obligation(check, { requirement: null, cases: ['b'] }) });
+  const count = (text, part) => text.split(part).length - 1;
+  const row = (text, id) => text.split(/\r?\n/).find((line) => line.startsWith(`| ${id} |`)) ?? '';
+  async function textOf(root, ...args) {
+    const t = await start(root, args, { json: false }).done;
+    assert.equal(t.code, 0, t.why);
+    return t.out;
+  }
+
+  test('a note that rows of one receipt share is printed once, and each row names it', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { gate: qualified('specs/gate.json'), solo: qualified('specs/solo.json') },
+          obligations: { ...twoOn('gate'), 'solo-ok': obligation('solo') },
+        }),
+        files: { 'specs/gate.json': SPEC, 'specs/solo.json': SPEC },
+      },
+      async (root) => {
+        const gate = await runCheck(root, 'gate', 0);
+        await runCheck(root, 'solo', 0);
+        const doc = (await gcg(root, 'status')).json;
+        for (const id of ['gate-a', 'gate-b']) {
+          assert.deepEqual(ob(doc, id).qualifications, [`a: ${QUAL}`], 'the document keeps the qualification on every obligation');
+          assert.deepEqual(ob(doc, id).reasons, ['all 2 required cases passed']);
+        }
+        for (const text of [await textOf(root, 'status'), await textOf(root, 'assess', '--boundary', 'release')]) {
+          assert.equal(count(text, QUAL), 2, `once under the gate's receipt and once on the row that stands alone:\n${text}`);
+          assert.ok(text.includes(`Receipt ${gate.id}:`), text);
+          assert.ok(text.includes(`- Q1, qualified (all 2 rows of this receipt): a: ${QUAL}`), text);
+          assert.ok(text.includes('- N1 (all 2 rows of this receipt): all 2 required cases passed'), text);
+          for (const id of ['gate-a', 'gate-b']) assert.ok(row(text, id).endsWith('| Q1; N1 |'), row(text, id));
+          assert.ok(row(text, 'solo-ok').endsWith(`| qualified: a: ${QUAL}; all 2 required cases passed |`), row(text, 'solo-ok'));
+          assert.ok(text.includes('Decision: ready (eligible: true)'), text);
+        }
+      },
+    ));
+
+  test('the same words under two receipts stay two notes, each under its own receipt', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { one: qualified('specs/one.json'), two: qualified('specs/two.json') }, obligations: { ...twoOn('one'), ...twoOn('two') } }),
+        files: { 'specs/one.json': SPEC, 'specs/two.json': SPEC },
+      },
+      async (root) => {
+        const one = await runCheck(root, 'one', 0);
+        const two = await runCheck(root, 'two', 0);
+        const text = await textOf(root, 'status');
+        assert.equal(count(text, QUAL), 2, text);
+        const under = (id) => text.slice(text.indexOf(`Receipt ${id}:`)).split(/\r?\n\r?\n/)[0];
+        assert.ok(under(one.id).includes(`- Q1, qualified (all 2 rows of this receipt): a: ${QUAL}`), text);
+        assert.ok(under(two.id).includes(`- Q2, qualified (all 2 rows of this receipt): a: ${QUAL}`), text);
+        assert.ok(row(text, 'one-a').endsWith('| Q1; N1 |'), row(text, 'one-a'));
+        assert.ok(row(text, 'two-b').endsWith('| Q2; N2 |'), row(text, 'two-b'));
+      },
+    ));
+
+  test('a failure that rows share is not folded away, and what one row alone carries stays on it', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { gate: qualified('specs/gate.json') },
+          obligations: {
+            'gate-a': obligation('gate', { cases: ['a'], environment: { renderer: 'hardware' } }),
+            'gate-b': obligation('gate', { requirement: null, cases: ['b'], environment: { renderer: 'hardware' } }),
+            'gate-file': obligation('gate', { requirement: null, subject: 'artifact', cases: ['a'] }),
+          },
+        }),
+        files: { 'specs/gate.json': spec(RESULT([{ id: 'a', outcome: 'pass' }, { id: 'b', outcome: 'fail' }]), { exit: 1 }) },
+      },
+      async (root) => {
+        await runCheck(root, 'gate', 1);
+        const doc = (await gcg(root, 'status')).json;
+        const text = await textOf(root, 'status');
+        assert.equal(doc.decision, 'blocked');
+        assert.ok(text.includes('Decision: blocked (eligible: false)'), text);
+        assert.ok(text.includes('- N1 (all 3 rows of this receipt): the process exited 1; failed: b'), text);
+        for (const id of ['gate-a', 'gate-b', 'gate-file']) {
+          assert.ok(row(text, id).includes('| fail |'), row(text, id));
+          assert.ok(text.includes(`- ${id}: outcome fail`), `every blocker is still listed:\n${text}`);
+        }
+        // What two of the three rows carry is labelled and names the two.
+        assert.ok(text.includes('- N2 (rows gate-a, gate-b): environment renderer: "hardware" is required and nothing was observed (unknown does not match)'), text);
+        for (const id of ['gate-a', 'gate-b']) assert.ok(row(text, id).endsWith('| N1-N2 |'), row(text, id));
+        assert.ok(row(text, 'gate-file').includes('| N1; '), row(text, 'gate-file'));
+        assert.ok(!row(text, 'gate-file').includes('N2'), row(text, 'gate-file'));
+        // What only one row carries stays on that row, in words.
+        assert.ok(row(text, 'gate-file').includes('evidence does not transfer'), row(text, 'gate-file'));
+        assert.ok(!row(text, 'gate-a').includes('evidence does not transfer'), row(text, 'gate-a'));
+      },
+    ));
+
+  test('what one row says twice it still says twice, and a note under the table keeps its spacing', T, () => {
+    const WIDE = 'two  spaces | and a pipe';
+    return withBuild(
+      {
+        contract: contract({
+          checks: {
+            twice: resultCheck('specs/twice.json', { required_cases: ['a'], permitted_qualifications: [QUAL] }),
+            wide: resultCheck('specs/wide.json', { required_cases: ['a', 'b'], permitted_qualifications: [WIDE] }),
+          },
+          obligations: { 'twice-ok': obligation('twice'), ...twoOn('wide') },
+        }),
+        files: {
+          'specs/twice.json': spec(RESULT([{ id: 'a', outcome: 'pass', qualifications: [QUAL, QUAL] }])),
+          'specs/wide.json': spec(RESULT([{ id: 'a', outcome: 'pass', qualifications: [WIDE, WIDE] }, { id: 'b', outcome: 'pass' }])),
+        },
+      },
+      async (root) => {
+        await runCheck(root, 'twice', 0);
+        await runCheck(root, 'wide', 0);
+        const doc = (await gcg(root, 'status')).json;
+        assert.deepEqual(ob(doc, 'twice-ok').qualifications, [`a: ${QUAL}`, `a: ${QUAL}`]);
+        const text = await textOf(root, 'status');
+        assert.equal(count(row(text, 'twice-ok'), `qualified: a: ${QUAL}`), 2, row(text, 'twice-ok'));
+        // Twice on each of two rows is still one shared note, with one label on each row.
+        assert.equal(count(text, WIDE), 1, text);
+        assert.ok(text.includes(`- Q1, qualified (all 2 rows of this receipt): a: ${WIDE}`), text);
+        for (const id of ['wide-a', 'wide-b']) assert.ok(row(text, id).endsWith('| Q1; N1 |'), row(text, id));
+      },
+    );
+  });
+
+  test('the assessment lists a receipt once, however many obligations rest on it', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          checks: { gate: qualified('specs/gate.json'), unit: passCheck() },
+          // The gate's two obligations stand apart, and the check between them ran first.
+          obligations: { 'gate-a': obligation('gate', { cases: ['a'] }), 'unit-ok': obligation('unit'), 'gate-b': obligation('gate', { requirement: null, cases: ['b'] }) },
+        }),
+        files: { 'specs/gate.json': SPEC },
+      },
+      async (root) => {
+        const unit = await runCheck(root, 'unit', 0);
+        const first = await runCheck(root, 'gate', 0);
+        const second = await runCheck(root, 'gate', 0);
+        const a = await assessOk(root);
+        assert.deepEqual(a.obligations.filter((o) => o.required).map((o) => o.receipt), [second.id, unit.id, second.id], 'the fixture: one receipt, named twice, not side by side');
+        const text = await textOf(root, 'status');
+        assert.ok(text.includes(`- H1, earlier (all 2 rows of this receipt): pass (${first.id})`), text);
+        for (const id of ['gate-a', 'gate-b']) assert.ok(row(text, id).endsWith('| Q1; N1; H1 |'), row(text, id));
+        assert.deepEqual(a.receipts, [second.id, unit.id]);
+        for (const id of ['gate-a', 'gate-b']) {
+          assert.equal(ob(a, id).receipt, second.id, 'each obligation still names its receipt');
+          assert.deepEqual(ob(a, id).earlier, [{ id: first.id, outcome: 'pass' }]);
+        }
+        assert.equal(receiptOnDisk(root, first.id).id, first.id, 'the earlier receipt is kept and still reads');
+        assert.equal(a.decision, 'ready', JSON.stringify(a.blockers));
+      },
+    ));
+
+  test('a failed check names the cases that failed beside its exit status', T, () =>
+    withBuild(
+      {
+        contract: contract({ checks: { gate: qualified('specs/gate.json'), bare: qualified('specs/bare.json') } }),
+        files: {
+          'specs/gate.json': spec(RESULT([{ id: 'a', outcome: 'pass' }, { id: 'b', outcome: 'fail' }, { id: 'c', outcome: 'fail' }]), { exit: 1 }),
+          'specs/bare.json': spec(null, { exit: 1 }),
+        },
+      },
+      async (root) => {
+        const r = await runCheck(root, 'gate', 1);
+        assert.equal(r.outcome, 'fail');
+        assert.deepEqual(r.reasons, ['the process exited 1; failed: b, c']);
+        const bare = await runCheck(root, 'bare', 1);
+        assert.equal(bare.outcome, 'fail');
+        assert.deepEqual(bare.reasons, ['the process exited 1']);
+      },
+    ));
+
+  test('requirements with no obligation are listed with no claim that anyone verified them', T, () =>
+    withBuild({ files: { 'architecture.md': design('R1', 'R2', 'R3') } }, async (root) => {
+      assert.deepEqual((await gcg(root, 'status')).json.coverage, { covered: ['R1'], manual: ['R2', 'R3'], unknown: [] });
+      const status = await textOf(root, 'status');
+      assert.ok(status.includes('Requirements with no obligation: R2, R3. Whether they were verified by hand is outside this status: see the design and the closeout.'), status);
+      const assessed = await textOf(root, 'assess', '--boundary', 'release');
+      assert.ok(assessed.includes('Requirements with no obligation: R2, R3. Whether they were verified by hand is outside this assessment: see the design and the closeout.'), assessed);
+      for (const text of [status, assessed]) assert.ok(!/manual procedure|covers them/.test(text), text);
+    }));
+
+  test('with every requirement under an obligation, none is listed as left over', T, () =>
+    withBuild({}, async (root) => {
+      const text = await textOf(root, 'status');
+      assert.ok(text.includes('Requirements with no obligation: none.'), text);
+      assert.ok(!text.includes('Notes that rows of one receipt share'), 'nothing is shared, so there is no section for it');
+    }));
+
+  test('a check with an input set of its own goes stale only when that set changes', T, () =>
+    withBuild(
+      {
+        contract: contract({
+          inputs: {
+            code: { include: ['src/**', 'verify/**', 'pace/**', 'checks/**', 'package-lock.json'] },
+            pace: { include: ['src/**', 'pace/**', 'checks/**', 'package-lock.json'] },
+          },
+          checks: { gate: passCheck(), pace: passCheck({ inputs: ['pace'] }) },
+        }),
+        files: { 'verify/picture.mjs': 'export const tolerance = 1;\n', 'pace/pace.mjs': 'export const frames = 240;\n' },
+      },
+      async (root) => {
+        const state = async () => {
+          const doc = (await gcg(root, 'status')).json;
+          return { gate: ob(doc, 'gate-ok').applicability, pace: ob(doc, 'pace-ok').applicability, reasons: ob(doc, 'gate-ok').reasons.concat(ob(doc, 'pace-ok').reasons) };
+        };
+        await runCheck(root, 'gate', 0);
+        await runCheck(root, 'pace', 0);
+        assert.deepEqual({ ...(await state()), reasons: null }, { gate: 'current', pace: 'current', reasons: null });
+
+        put(root, 'docs/RUN_LOG.md', '# run log\n\nThe closeout, written after the checks.\n');
+        assert.deepEqual({ ...(await state()), reasons: null }, { gate: 'current', pace: 'current', reasons: null }, 'a file in no input set');
+
+        put(root, 'verify/picture.mjs', 'export const tolerance = 2;\n');
+        let s = await state();
+        assert.equal(s.gate, 'stale', 'the picture verifier is the gate\'s input');
+        assert.equal(s.pace, 'current', 'and not the timing check\'s');
+        assert.ok(s.reasons.some((r) => r.includes('the input set "code" has changed')), JSON.stringify(s.reasons));
+        await runCheck(root, 'gate', 0);
+
+        put(root, 'pace/pace.mjs', 'export const frames = 480;\n');
+        s = await state();
+        assert.equal(s.pace, 'stale', 'the timing script is the timing check\'s input');
+        assert.ok(s.reasons.some((r) => r.includes('the input set "pace" has changed')), JSON.stringify(s.reasons));
+        assert.equal(s.gate, 'stale', 'and the gate\'s, whose set is the broad one');
+        await runCheck(root, 'gate', 0);
+        await runCheck(root, 'pace', 0);
+
+        put(root, 'src/a.js', 'export const a = 3;\n');
+        s = await state();
+        assert.deepEqual({ gate: s.gate, pace: s.pace }, { gate: 'stale', pace: 'stale' }, 'the source is in both sets');
+      },
+    ));
+});

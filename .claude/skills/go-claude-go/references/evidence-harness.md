@@ -1,8 +1,15 @@
 # The evidence harness
 
 Read this when a build uses the evidence harness (SKILL.md section 3 says when). It is a
-pilot: observe mode only, replayed on one finished build, not yet used through a live
-one. Start with "Using it in a build"; the rest is the reference for each part.
+pilot, observe mode only. It has been replayed on one finished build and used through one
+live one (Synthwave Postcard 4k, 2026-12-08, with runner 0.2.0; the record is that
+build's run log). That run showed the receipts, the staleness reasons and a person's
+report tied to a file's hash doing what this page says. Its run log also holds three
+incidents for this harness: I-03, a scrub fault, fixed in 0.2.1; I-05, a table too
+repetitive to read; and I-07, one receipt listed many times and one check made stale by
+another check's files. The last two are answered in 0.3.0 and in "When the foundation
+task is done" below. Enforcement has not been built or tried. Start with "Using it in a build"; the rest is the reference for
+each part.
 
 A build that opts in records which checks ran, on what, and whether that evidence still
 applies. The runner writes receipts; an assessment reads them. Neither judges whether a
@@ -58,7 +65,18 @@ matter write a result file, with a case per thing tested and, where one command 
 things, each case's `subject`: a plain command's receipt says only that it exited 0. Give
 a case a plain id (`menu-open`, not a path). Leave out of every input set the runner, the
 run log and `docs/verification/`: none of them changes what a check does, and the last two
-change at the release. Run `status` once: it validates the contract and should show every
+change at the release.
+
+Give a check that runs on its own, outside the gate, an input set of its own: the script,
+what it imports (follow the imports; a helper folder usually comes whole), the lockfile,
+and the source if the check measures something built from it. The gate keeps the broad
+set. On the first live build one set served every check, and an edit to a picture
+verifier cost two more runs of the frame-timing check, which never loads that file. A narrower set is for leaving out what a check does not use, never a file it
+does use so as to spare a run; if a set turns out to miss a dependency, widen it and run
+the check again. The cases, thresholds, environment and file an obligation names stay as
+they were: the set decides when evidence is stale, not what counts as passing.
+
+Run `status` once: it validates the contract and should show every
 obligation `not_run`. Commit the contract as RUN's. This is a technical step, yours to
 take; it is logged, not put to the operator.
 
@@ -91,7 +109,9 @@ with what would resolve it; a passing debugging hunch does not.
    `current` there is nothing to run: hand the file over again and record the new report,
    or leave it and name it under "Not verified, and why".
 2. Run `assess --boundary release`. Put its table in the run log's closeout under
-   "Verified, and how", and say there that the assessment is observe mode and covers only
+   "Verified, and how", together with the notes printed under it: a row that says `Q1`
+   means nothing without the line that says what `Q1` is, and a pass copied without its
+   qualifications reads as more than it is. Say there that the assessment is observe mode and covers only
    the requirements it lists; write the rest of that section as before. A decision of
    `blocked` does not stop the release in this version, and does not excuse it either:
    each blocker is either fixed or named in "Not verified, and why".
@@ -112,8 +132,13 @@ reading the run log and the plans. It rebuilds what is current, stale and unrun 
 disk, not from memory. Before the contract exists `status` only says that there is none.
 
 **For the pilot.** Note in the run log's Incidents table anything the harness cost or got
-wrong: a receipt that went stale for no good reason, a check run twice only for the
-runner, a refusal you had to work round. That record is what the pilot is for.
+wrong: a receipt that went stale for no good reason (name the file that changed), a check
+run twice only for the runner, a refusal you had to work round, output you had to cut to
+read. In the closeout, say how many review rounds ran and what called for each, how the
+findings divided between the product and its checks and tools, and any defect that came
+to light after the rounds stopped. Take a check's duration from its receipt. Do not add
+up agents' durations and call the sum the build's time, and give no token or cost figure
+that was not captured. That record is what the pilot is for.
 
 ## Files
 
@@ -362,7 +387,10 @@ bytes that were judged, so a file rewritten afterwards fails integrity.
 | `artifact` | otherwise | `pass` |
 
 A nonzero exit is a `fail` whatever a result file or a report says. A valid result file
-is read even then, so that its cases and qualifications reach the receipt.
+is read even then, so that its cases and qualifications reach the receipt, and the reason
+names the cases the file reported as failed (`the process exited 1; failed: view-roof`).
+That is for a `result` check; a `process` check has no result file to read. The reason
+is copied into an assessment like any other, so an obligation's `reasons` say it too.
 
 ## The receipt
 
@@ -518,7 +546,25 @@ run folder (reported; the receipt still counts, since logs are scratch); `failed
 one is there with another digest, or something that is not a readable file is in its
 place, a link that leads nowhere included (the receipt does not count).
 
-`reasons` says why, in words. `qualifications` are the receipt's.
+`reasons` says why, in words. `qualifications` are the receipt's: all of them, on every
+obligation that rests on that receipt, whichever case each came from. One that a case
+carried starts with the case's id; one the runner added starts with `runner:`, and the
+assessment adds one of those itself when an earlier run on the same inputs ended
+differently.
+
+**The table.** The text that `assess` and `status` print gives one row per obligation. A
+note that two or more rows of one receipt carry in exactly the same words is printed once
+under the table, beneath that receipt's id, with a short label the rows use instead: `Q`
+for a qualification, `N` for a reason, `H` for the earlier receipts. Each says whether it
+is on all of the receipt's rows or names the ones it is on. A note only one row carries
+stays on that row in words. The same words under two receipts are two notes: they are not
+the same evidence. Nothing is left out and nothing is improved: the labels are layout, and
+the document (`--json`) holds every note in full on every obligation. The document is
+also the exact text: a table cell cannot hold a pipe or a line break, so there a pipe is
+printed as `/` and a run of spaces as one, and a note under the table loses only its line
+breaks. Below the notes come
+the requirements with and without an obligation, then the blockers, the runs that are
+incomplete, pending or unreadable, and the open items.
 
 The document:
 
@@ -528,9 +574,9 @@ The document:
 | `decision`, `eligible` | `ready` and `true`, or `blocked` and `false` |
 | `blockers` | every reason the decision is not `ready`, in words |
 | `obligations` | each with `id`, `requirement`, `evidence`, `required`, `outcome`, `applicability`, `integrity`, `reasons`, `receipt`, `qualifications`, `earlier` |
-| `receipts` | the run ids the decision relies on |
+| `receipts` | the run ids the required obligations rest on, each once, in the order the obligations first name them (before 0.3.0: once per obligation) |
 | `exceptions` | empty in this version |
-| `coverage` | `covered`: requirement ids with an obligation; `manual`: ids in the design with none, left to the existing manual procedure; `unknown`: ids in the contract that the design does not have |
+| `coverage` | `covered`: requirement ids with an obligation; `manual`: ids in the design with none. The assessment knows nothing about these: whether anyone verified them is for the design and the closeout to say; `unknown`: ids in the contract that the design does not have |
 | `open_items` | the items whose state is `open` |
 | `plans` | each plan's `id` and `status`, or `null` when the build has no plan file |
 | `incomplete_runs`, `pending_observations`, `invalid_receipts` | run ids |
@@ -539,7 +585,8 @@ The decision is `ready` only when all of these hold: the boundary requires at le
 obligation; every required obligation is `pass`, `current` and not of `failed`
 integrity; no open item blocks `release`; every plan is `done` or `abandoned` and parses;
 the design file exists and `coverage.unknown` is empty. Passing covers only the
-obligations registered: `coverage.manual` lists what the receipts say nothing about.
+obligations registered: `coverage.manual` lists what the receipts say nothing about, and
+a requirement listed there is not thereby verified by hand.
 
 A boundary that requires nothing is not a configuration error: the assessment is made,
 and is `blocked`.
@@ -587,6 +634,17 @@ margin, as the design reference shows, and the ids are read.
 - A relative executable was resolved from the build root by reading the code, not by a
   test: on Windows a script cannot be started without a shell, so there is nothing here to
   try it with.
+- Three faults seen when cases were seeded into a copy of the first live build, left as
+  they are in 0.3.0 because each changes a label or which receipt is chosen. They are to
+  be settled before any proposal to enforce:
+  - The newest finished receipt of a check is the one assessed, also when it is stale and
+    an older one was taken on the inputs as they now are.
+  - A check that could not reach what it needs (no browser, no device) and exits nonzero
+    is a `fail`, as a real failure is. Only the check can tell the two apart, and only a
+    `result` check: one that reports a required case as `skip` and exits 0 is
+    `inconclusive`. A `process` check that exits 0 is a `pass` whatever it wrote.
+  - An incomplete run is listed under the table and changes no row: an obligation whose
+    check was interrupted shows its last finished receipt.
 - Two source lines of the runner are marked `// mutation-point: freshness` and
   `// mutation-point: qualifications`. They exist so that a test can switch each safeguard
   off in a copy and show that its fixture then fails. They are constants, not settings.
