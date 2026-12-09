@@ -85,6 +85,19 @@ test('the evidence harness is asked for, not assumed, and says it blocks nothing
   assert.ok(files.includes('scripts/gcg-evidence.mjs'), 'the runner is where the reference says to copy it from');
 });
 
+test('review rounds are counted from the product, and review files stay outside the build', () => {
+  // The first live build ran six rounds on a 3 kB file; four of them hardened the checks, and
+  // two read the orchestrator's triage of the round before from the build's scratch folder.
+  const skillText = read('SKILL.md');
+  assert.match(skillText, /A small build gets\s+one round on the product and one on its fixes/, 'section 6: a small build');
+  assert.match(skillText, /run a round only when product code has\s+changed since the last one/, 'section 6: when another round is due');
+  assert.match(skillText, /fixed when a plausible mistake in the product would slip past it/, 'section 6: a finding in a check');
+  assert.doesNotMatch(skillText, /Repeat until a round finds nothing that matters\./, 'the rule with no ceiling is gone');
+  assert.match(skillText, /one round of review plus one on its fixes \(section 6\)/, 'section 1 agrees with section 6');
+  assert.match(skillText, /go outside the\s+build folder, not in its scratch/, 'section 6: where review files go');
+  assert.match(read('references/briefs.md'), /outside the build folder/, 'the reviewer brief says it too');
+});
+
 test('plain ASCII plus the section sign, LF line endings', () => {
   // The section sign is how the builds cite architecture.md, so the references use it.
   for (const file of files) {

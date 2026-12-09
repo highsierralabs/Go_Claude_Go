@@ -403,7 +403,7 @@ name the schema or a check chose, and rewriting one breaks whatever reads it, wh
 a key that would need scrubbing is refused instead. The build root, the home folder, the
 machine's name and the account's name (names of three characters or more) are replaced by
 `<root>`, `<home>`, `<host>` and `<user>`, and anything else that has the form of an
-absolute path (a drive letter and a slash, a `file:` URL, a network share written with
+absolute path (a drive letter and a slash, a `file:` URL with a slash after its colon, a network share written with
 either slash, or a rooted path of two segments or more, in any script) by `<path>`. A web
 address is left as it is. The last is by form only, so it
 can replace a harmless string. The order is: the two folders, then any other path whole,

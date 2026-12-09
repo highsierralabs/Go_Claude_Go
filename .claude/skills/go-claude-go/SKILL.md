@@ -46,7 +46,8 @@ log (`docs/RUN_LOG.md`) and git. Whenever you are unsure where you are, includin
 compaction, read this file again, then the run log, then `plans/README.md`.
 
 Keep everything in proportion to the build. A small tool gets a design of a few pages,
-three or four plans and one round of review; a large application gets more of each. The
+three or four plans and one round of review plus one on its fixes (section 6); a large
+application gets more of each. The
 structure below is there to keep a long unattended run honest, not to be filled in for
 its own sake.
 
@@ -305,8 +306,17 @@ alone, plan by plan; the checks below still apply.
 - **Integration, then independent eyes.** When the parts are together: a code review by an
   agent that wrote none of the code, and a pass by an agent that uses the build as a
   stranger would, on the production build. On past builds each of these found real defects
-  the authors' own checks had missed, and a second round on the fixes found more. Send
-  findings to the plan that owns the code. Repeat until a round finds nothing that matters.
+  the authors' own checks had missed. Send findings to the plan that owns the code.
+- **How many rounds.** Count from the product, the code the user gets. A small build gets
+  one round on the product and one on its fixes; a larger one repeats until a round finds
+  nothing that matters in the product. Past that, run a round only when product code has
+  changed since the last one, and on that change alone. A finding in a check, a test or a
+  tool is fixed when a plausible mistake in the product would slip past it; otherwise
+  write it down as a limit and move on. Do not spend rounds hardening the checks.
+- **Keep review files where the reviewer cannot read them.** The requests, the
+  reviewer's output and your notes on what you confirmed or dismissed go outside the
+  build folder, not in its scratch: a reviewer that reads your last triage is no longer
+  independent.
 - **Review rounds go to the reviewer the local notes name, every round.** That includes
   the rounds on the fixes and any review you add earlier in the build. A review by another
   Claude agent does not stand in for it: the operator chose that reviewer because it is a
@@ -435,8 +445,9 @@ incident; it goes to the plan that owns the code.
 The build is finished when every requirement in `architecture.md` is met and verified or
 is listed as unverifiable here with the reason, every plan is `done` or `abandoned` with
 its outcome written, the gate (with `plans-check --unowned`) and every release check the
-design lists outside it are green over the committed tree, and a round of independent
-review and of stranger's-eyes testing found nothing that matters. "It runs" is not
+design lists outside it are green over the committed tree, and the last round of review
+section 6 calls for and the stranger's-eyes testing found nothing that matters in the
+product. "It runs" is not
 finished, and neither is "the first version works".
 
 The last plan is the release task. It owns and writes:

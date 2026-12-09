@@ -26,7 +26,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandBraces, globToRegExp, readPlans } from './plans-check.mjs';
 
-export const VERSION = 'gcg-evidence 0.2.0';
+export const VERSION = 'gcg-evidence 0.2.1';
 
 // Each of these two lines exists so that a test can switch one safeguard off in a copy of this
 // file and show that its fixture then fails. They are constants, not settings.
@@ -496,10 +496,12 @@ export function makeScrubber(root, names = machineNames()) {
   ]);
   // The forms of an absolute path, wherever it points: a drive letter and a slash; a file: URL; a
   // network share; a rooted path of two segments or more. By form only, so each can take a
-  // harmless string too; the unscrubbed text stays in the run folder's logs.
+  // harmless string too; the unscrubbed text stays in the run folder's logs. A file: URL has a
+  // slash after its colon: the letters alone are the end of an ordinary word ("profile:", an id
+  // such as "release-file:"), and with no slash there is no absolute path to hide.
   const forms = [
     new RegExp('\\b[A-Za-z]:' + '[\\\\/]' + '[^\\s"\'<>|]*', 'g'),
-    new RegExp('file:' + '[^\\s"\'<>|]*', 'gi'),
+    new RegExp('file:' + '[\\\\/]+' + '[^\\s"\'<>|]*', 'gi'),
     new RegExp('\\\\\\\\' + '[^\\s"\'<>|]+', 'g'),
     /(?<![:/\p{L}\p{N}_.<>@-])\/\/[^\s"'<>|/][^\s"'<>|]*/gu,
     /(?<![\p{L}\p{M}\p{N}_/.<>@-])\/[\p{L}\p{M}\p{N}_.@+-]+\/[\p{L}\p{M}\p{N}_.@+-]+(?:\/[\p{L}\p{M}\p{N}_.@+-]*)*/gu,

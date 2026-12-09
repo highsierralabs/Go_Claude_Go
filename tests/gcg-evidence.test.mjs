@@ -2275,3 +2275,45 @@ describe('gcg-evidence: cases that carry their own subject', { concurrency: 4 },
       assert.deepEqual((await assessOk(root)).invalid_receipts, [r.id]);
     }));
 });
+
+// The first live build (Synthwave Postcard 4k, 2026-12-08). Its run log's incident I-03: the
+// status printed the obligation r1-release-file as "r1-release-<path>", because the scrub took
+// "file:" for the start of a file URL wherever the letters stood.
+describe('gcg-evidence: the first live build', { concurrency: 4 }, () => {
+  const loadRunner = (root) => import(pathToFileURL(join(root, 'scripts', 'gcg-evidence.mjs')).href);
+  const rooted = (...segs) => ['', ...segs].join('/');
+
+  test('a word that ends in "file" before a colon is not a file URL, and a file URL still goes', T, () =>
+    withBuild({}, async (root) => {
+      const { makeScrubber } = await loadRunner(root);
+      const scrub = makeScrubber(root, { home: rooted('people', 'someone'), host: 'examplehost', user: 'bob' });
+      for (const plain of [
+        'r1-release-file: outcome pass, evidence stale',
+        'release-file: 3017 bytes, measured',
+        'profile: outcome pass',
+        'a note that says file: nothing follows',
+        'no request for a local file:',
+      ]) assert.equal(scrub.text(plain), plain);
+      const urls = {
+        'three slashes': `file://${rooted('opt', 'device', 'log')}`,
+        'one slash': `file:${rooted('opt', 'device', 'log')}`,
+        'a drive': ['file:', '', '', 'Q:', 'private', 'log'].join('/'),
+        'a host': ['file:', '', 'server', 'share', 'log'].join('/'),
+        'capitals': `FILE://${rooted('opt', 'device', 'log')}`,
+      };
+      for (const [what, url] of Object.entries(urls)) {
+        const once = scrub.text(`opened ${url}, then closed`);
+        for (const part of ['device', 'private', 'share']) assert.ok(!once.includes(part), `${what}: ${once}`);
+        assert.ok(once.startsWith('opened ') && once.endsWith(', then closed'), `${what}: ${once}`);
+        assert.equal(scrub.text(once), once, `${what}: the second scrub changes nothing`);
+      }
+    }));
+
+  test('an obligation whose id ends in "file" is named whole among the blockers', T, () =>
+    withBuild({ contract: contract({ obligations: { 'r1-release-file': obligation('unit') } }) }, async (root) => {
+      const a = await assessOk(root);
+      assert.deepEqual(a.blockers, ['r1-release-file: outcome not_run, evidence none']);
+      const text = await start(root, ['status'], { json: false }).done;
+      assert.ok(text.out.includes('- r1-release-file: outcome not_run'), text.why);
+    }));
+});

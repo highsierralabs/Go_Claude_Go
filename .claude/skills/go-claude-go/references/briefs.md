@@ -79,7 +79,12 @@ nothing. Give it the code and the design, not your opinion of them: a reviewer h
 conclusion tends to return it. Ask for findings as a numbered list, each with the file,
 the line and what would show the defect, so each can be confirmed or dismissed. Confirm a
 finding yourself before it goes to the owning plan; a reviewer can be wrong. Review the
-fixes too; a second round on changed code has found as much as the first. When the
+fixes too; a second round on changed code has found as much as the first. How many
+rounds, and which findings in a check are worth a fix, is in SKILL.md section 6: say in
+the request which paths are the product and that a finding there comes first. Keep the
+request, the reviewer's output and your triage outside the build folder, and give the
+request to the reviewer directly; a later round must not be able to read an earlier
+round's findings or what you made of them. When the
 reviewer is an outside service, send it the build's own files only, and check them first
 for anything that should not leave the machine.
 
