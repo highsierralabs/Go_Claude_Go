@@ -4,7 +4,8 @@ Read this before writing `architecture.md` and `AGENTS.md` (SKILL.md section 4).
 format is in `plans.md`.
 
 Contents: [architecture.md](#architecturemd) | [What is agreed](#what-is-agreed) |
-[AGENTS.md](#agentsmd) | [Evidence tags](#evidence-tags) | [Profile rows](#profile-rows)
+[AGENTS.md](#agentsmd) | [Evidence tags](#evidence-tags) | [Profile rows](#profile-rows) |
+[First commits](#first-commits)
 
 The two files answer different questions and neither repeats the other. `architecture.md`
 is what is being built and why it is shaped that way. `AGENTS.md` is how to work on it.
@@ -13,7 +14,8 @@ opens the second.
 
 ## architecture.md
 
-Keep it in proportion: a few pages for a small tool, more for a build with many modules.
+Keep it in proportion: about a page in small mode (`limits.md` says what that page
+holds), a few pages for a small tool in full mode, more for a build with many modules.
 Sections are numbered so that plans and briefs can cite them as `§n`. Leave a section
 out only when the build has nothing to say under it.
 
@@ -27,11 +29,31 @@ evidence tags in use.
    - *Requirements*: a table of `R1`, `R2`, ... Each is checkable: say how it will be
      verified in section "Verification". A requirement nobody can test is a wish; either
      make it testable or move it to the overview as intent. Every requirement is agreed
-     (see below), so keep them to what the operator would care about, usually five to
-     ten, and put the finer numbers under "Quality and budgets", where they are starting
-     values.
-   - *Non-goals*: what was considered and left out. This protects the build from growing
-     and tells the operator what they are not getting.
+     (see below), so each is a **commitment**: something the brief or the operator's
+     answers asked for, or that a user of the finished thing would plainly miss, written
+     in the user's terms. Keep them to what the operator would care about, usually five
+     to ten.
+   - *Targets* are not requirements. A number or a method you chose yourself to reach a
+     commitment (a tolerance, a frame time, a size, an algorithm, how precisely something
+     is held) goes under "Quality and budgets" as a starting value, and no
+     requirement quotes it. You may move a target, inside the behaviour that was approved,
+     with a decision-log entry. A target you invented must not turn into a promise that
+     sends the run back to the operator merely because it was written in the design. It
+     becomes a commitment only when the operator chooses it. You may propose one for
+     that, in the opening questions or at the approval, once you have all four of: what
+     the user gains by it, how it is measured, in what environment, and a case the
+     measure rejects, tried and not argued. The other direction is closed too: a
+     commitment is never relabelled a target to avoid a question. If the user would lose
+     something that was promised, it is a design change, whatever it is called.
+   - A commitment about use needs more than a word. "Usable" is not something a check can
+     decide: give with it the ordinary things a user does and one or two examples of what
+     would be unacceptable (a view that jumps, a control that stops answering, a blank
+     screen that does not come back).
+   - *Non-goals and gaps*: what was considered and left out, and what is already known to
+     be limited or unverifiable here (no real phone, finite precision, an estimate that is
+     rough near a boundary). This protects the build from growing and tells the operator
+     what they are not getting. A gap found later that undermines a commitment goes back
+     to the operator (SKILL.md section 8); any other is disclosed in the closeout.
 2. **Tech stack.** The language, then a table: piece, choice, version, why. Pin exact
    versions, taken from what was installed, not from memory. Name the alternatives you
    rejected for the big choices in the decision log.
@@ -45,7 +67,8 @@ evidence tags in use.
    foundation task is done, and from then on change only by a contract change request
    (`plans.md`). Do not paste contract source into prose where it will drift.
 5. **Quality and budgets.** Performance, size, accessibility, robustness: the numbers,
-   marked as starting values unless a requirement fixes them.
+   marked as starting values unless the operator fixed them. These are the targets: yours
+   to move, each move with a decision-log entry.
 6. **Verification.** For each requirement, the check that proves it: a command, a test, a
    screenshot looked at, a measurement. Then **what cannot be verified here** and why. Then
    the gate: the one command that says the committed tree is good. Then the **release
@@ -97,6 +120,19 @@ evidence tags in use.
    every detail. On the second build "limits that keep it on the screen" was built as
    the solid's centre staying in the window, and a reviewer read it as the whole solid.
 
+   A measure earns trust the way a check does. Before a requirement's pass, or anything
+   said to the operator, rests on a measure that was written for the purpose, try it on
+   a case that is acceptable, which it must accept, and on one built to fool it, which it
+   must reject. What the measure reads bounds what it shows: a figure taken from a model
+   of the product (the same rule in another language, at another precision, off the
+   screen) is about the model, and says so wherever it is quoted. A second run of the
+   same measure is not a check of the measure.
+
+   For anything a hand or a pointer drives, the first cases are the ones a user makes:
+   a short gesture, a slow one, a reversal, a start from an edge or from empty space, a
+   gesture cut off and taken up again, a limit reached and left. Random sweeps come after
+   those and not in place of them: large random moves pass where a slow hand fails.
+
    When the build uses the evidence harness, each requirement's
    row also says what kind of evidence it will have, what the evidence must be about and
    in what environment, and which requirements will have no receipt
@@ -107,7 +143,8 @@ evidence tags in use.
    as a line such as `T00 -> T01, T02 -> T03 .. T07 (in parallel) -> T08 -> T09`. Say which
    tasks can run at the same time and why that is safe (disjoint folders, frozen
    contracts). The last tasks are usually integration, a balance or polish pass that owns
-   no paths but may retune numbers anywhere, and release.
+   no paths but may retune numbers anywhere, and release. In small mode the table has two
+   rows, the build plan and the release plan (`plans.md`, "Small builds").
 9. **Decision log.** A table: id (`D-01`), decision, why. Include the alternatives that
    lost. Later entries are dated.
 10. **Open risks.** A table: risk, mitigation. The riskiest item here should already have
@@ -134,17 +171,31 @@ may change it and records why in the decision log (§9).
 | Id | Agreed | Where |
 |---|---|---|
 | A1 | The user gets what the headings of §1 "What the user gets" name; the detail under each is a starting value | §1 |
-| A2 | Requirements R1 to R7 | §1 |
+| A2 | Requirements R1 to R7 as worded in §1. The numbers and methods in §5 and §6 are targets, not part of this row | §1 |
 | A3 | The non-goals stay non-goals: no multiplayer, no accounts, no server | §1 |
 | A4 | TypeScript, in the browser, as a static site with no server | §2 |
 | A5 | three.js on WebGL2 as the renderer | §2 |
 | A6 | The module map and its dependency rules | §3 |
 | A7 | One wrapped world tile; nothing streams | §3 |
 | A8 | Delivery: local commits only, nothing pushed | answers |
+| A9 | Full mode. Review: at most three rounds, every request counted. Ceiling: none named | answers |
 ```
+
+In small mode the last row reads, with the figure the local notes or the operator gave:
+"Small mode. Review: one round and one confirmation, every pass counted. Ceiling: <figure>
+of active time". The
+rows on the module map and the system design usually go: with one build plan there is
+little structure for the operator to fix.
 
 Guidance for choosing the rows:
 
+- **Always include the mode, the review count and the ceiling** (`limits.md`). They are
+  how much of the operator's time and money the run may spend, so they are theirs to set
+  and theirs to raise.
+- **No row holds a number the operator did not ask for.** A requirement is on the list
+  by its wording in §1; the tolerance, the budget and the method that serve it are
+  targets (section 1 above) and stay off it. A row that quotes one turns a tuning into a
+  question for the operator, and a missed tuning into a blocked release.
 - **Include** what the operator asked for or chose in their answers, what a user of the
   finished thing would notice, and the few structural choices everything else rests on.
 - **Leave out** what only a builder would notice: minor libraries, internal file layout,
@@ -216,7 +267,8 @@ file's value by the end of a build.
 
 For a small build (three or four tasks, one piece of stack) this file is a page or two:
 keep sections 2, 3, 6 and 7, fold the stack notes into one section, and use the short form
-of the plan rules (`plans.md`, "Small builds").
+of the plan rules (`plans.md`, "Small builds"). In small mode there is no per-task check:
+wherever this list says one (the commands, the definition of done), write the gate.
 
 ## Evidence tags
 
@@ -257,6 +309,18 @@ the plain "Yes" it writes.
 
 Under "Additions" in the profile: every change goes through the plan that owns its path;
 the design in `architecture.md` changes only as its "What is agreed" section says.
+
+## First commits
+
+By path, never `git add -A`, `git add .` or `git commit -a` (SKILL.md section 3). Where
+`adopt.sh`'s printed next steps differ from this list, this list wins.
+
+- `.gitignore` and `.gitattributes` together, as a commit of their own (baseline
+  rule 10): `RUN: Add .gitattributes and .gitignore`.
+- `.githooks/` and `docs/GOVERNANCE.md`, after
+  `git update-index --chmod=+x .githooks/commit-msg .githooks/pre-push .githooks/check-commit-msg.sh .githooks/public-safety.sh`:
+  `RUN: Adopt the git governance baseline`.
+- `docs/RUN_LOG.md`: `RUN: Start the run log`.
 
 If the build has a private remote, GitHub creates it empty and private
 (`gh repo create <owner>/<Name> --private --source . --remote origin`), and the first push

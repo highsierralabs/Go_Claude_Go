@@ -8,8 +8,11 @@ a finished, verified result without supervision.
 What happens next:
 
 1. **A few opening questions**, asked once, each with proposals: the forks that would
-   change the design, and whether the build stays local or gets a private GitHub
-   repository as an off-machine copy.
+   change the design, whether the build stays local or gets a private GitHub
+   repository as an off-machine copy, and how big a run you want. **Small mode** is for a
+   local, low-consequence deliverable: one implementer, two plans, one review round and
+   one confirmation, and a ceiling on active time. **Full mode** is the run described
+   below.
 2. **A new repository** under the [git governance baseline](https://github.com/highsierralabs/Git_Governance):
    repo-local identity, validating hooks, a profile, and commit subjects that say what
    they belong to (`T05: ` for a plan's work, `RUN: ` for the design and the run's record).
@@ -17,12 +20,16 @@ What happens next:
    work on it) and `plans/` (the work split into largely independent tasks, each owning its
    own paths).
 4. **Your approval of that design.** One screen to read, one answer. The design names the
-   parts that are agreed: the short list of things that will not change without you.
-5. **The build**, run by an orchestrating agent with subagents working in parallel on
-   separate plans, independent review and stranger's-eyes testing, and a commit for every
-   finished unit.
-6. **A closeout report**: what was built, what was verified and what was not, every
-   decision made on your behalf, and anything waiting on you.
+   parts that are agreed: the short list of things that will not change without you. That
+   list holds what you are promised, the number of review rounds and the ceiling; a number
+   the design chose for itself is a target the build may move, not a promise.
+5. **The build**, run by an orchestrating agent: in full mode with subagents working in
+   parallel on separate plans, in small mode with one implementer. Independent review, a
+   counted number of rounds, stranger's-eyes testing, and a commit for every finished
+   unit.
+6. **A closeout report**: how the run ended (complete, complete with limits you approved,
+   or stopped at a blocker or at its ceiling), what was built, what was verified and what
+   was not, every decision made on your behalf, and anything waiting on you.
 
 After the approval it comes back for one reason: something on the agreed list would have
 to change. A failing test, a library that misbehaves or a choice between two reasonable
@@ -37,6 +44,7 @@ reshaped system design is yours.
 | `.claude/skills/go-claude-go/references/design.md` | How to write `architecture.md`, its "What is agreed" section and `AGENTS.md`; the governance profile values |
 | `.claude/skills/go-claude-go/references/plans.md` | How to split the work, and the plan-file rules that go into each build's `AGENTS.md` |
 | `.claude/skills/go-claude-go/references/briefs.md` | What every subagent brief must carry |
+| `.claude/skills/go-claude-go/references/limits.md` | What keeps a run in proportion: the two modes, the review count, what blocks a release, when to stop patching, the ceiling, and the three ways a run ends |
 | `.claude/skills/go-claude-go/assets/` | The plan skeleton and the run-log skeleton copied into each build; the evidence harness's two templates |
 | `.claude/skills/go-claude-go/scripts/plans-check.mjs` | Copied into each build: plans parse, dependencies resolve, and every path has exactly one owner (a plan, or RUN for the run's own files) |
 | `.claude/skills/go-claude-go/references/evidence-harness.md` | The evidence harness, a pilot a build uses only when its brief asks: how to set it up and use it, and the reference for its runner |

@@ -90,7 +90,8 @@ test('review rounds are counted from the product, and review files stay outside 
   // two read the orchestrator's triage of the round before from the build's scratch folder.
   const skillText = read('SKILL.md');
   assert.match(skillText, /A small build gets\s+one round on the product and one on its fixes/, 'section 6: a small build');
-  assert.match(skillText, /run a round only when product code has\s+changed since the last one/, 'section 6: when another round is due');
+  assert.doesNotMatch(skillText, /run a round only when product code has\s+changed since the last one/, 'section 6: the clause that let a run add passes is gone');
+  assert.match(skillText, /After the last round the product does not change\./, 'section 6: when the rounds end');
   assert.match(skillText, /fixed when a plausible mistake in the product would slip past it/, 'section 6: a finding in a check');
   assert.doesNotMatch(skillText, /Repeat until a round finds nothing that matters\./, 'the rule with no ceiling is gone');
   assert.match(skillText, /one round of review plus one on its fixes \(section 6\)/, 'section 1 agrees with section 6');
@@ -103,7 +104,8 @@ test('after the first live build: a check is fixed for three reasons, and a roun
   // product that exists, or when it reports what it did not measure; its fix is shown by a test,
   // not by another round. And moving review files out of the build folder is not a boundary.
   const skillText = read('SKILL.md');
-  assert.match(skillText, /a larger one repeats until a round finds\s+nothing that matters in the product/, 'section 6: the larger build keeps its rule');
+  assert.doesNotMatch(skillText, /repeats until a round finds\s+nothing that matters/, 'section 6: no build has a rule without a number');
+  assert.match(skillText, /a full build gets the number its design\s+proposed/, 'section 6: the larger build has a number too');
   assert.match(skillText, /when it\s+rejects the product as it is, or when it reports what it did not measure/, 'section 6: the two other reasons');
   assert.match(skillText, /show the fix\s+as a test that fails once and then passes, not with another round/, 'section 6: how a check fix is verified');
   assert.match(skillText, /Do not spend rounds hardening the checks\./, 'section 6: the rule against hardening stays');
@@ -114,7 +116,8 @@ test('after the first live build: a check is fixed for three reasons, and a roun
   assert.match(briefs, /it gets none of your triage, no earlier round's findings and\s+not the run log's notes on them/, 'the reviewer brief: a round that looks for defects');
   assert.match(briefs, /gets the product, its tests, the design and the contracts/, 'the reviewer brief: the copy holds the contracts');
   assert.match(briefs, /it checks the fix and is not a\s+second independent look/, 'the reviewer brief: a round on fixes');
-  assert.match(briefs, /The count\s+of rounds is not a release rule/, 'the reviewer brief: a blocker outlives the count');
+  assert.doesNotMatch(briefs, /The count\s+of rounds is not a release rule/, 'the reviewer brief: a blocker no longer extends the count');
+  assert.match(briefs, /The count is a limit and not a target: a\s+blocker still open when the count is used up ends the review loop and no further round is\s+sent/, 'the reviewer brief: a blocker at the count ends the loop');
   assert.match(briefs, /say so in the run log's Reviews table/, 'the reviewer brief: exposure is recorded');
   const designText = read('references/design.md');
   assert.match(designText, /Choose the least elaborate evidence that can carry each requirement/, 'the design reference: proportion');
@@ -159,7 +162,7 @@ test('after the second live build: the picture is checked, each part is broken o
   assert.match(reference, /A margin the check\s+always compares with .* is its method/, 'the harness reference: a tolerance is the method');
   assert.match(reference, /either change the check so it stops, or permit the text word for word/, 'the harness reference: what to do when one is reported');
   assert.match(reference, /Run `assess --boundary release` once\./, 'the harness reference: assess once');
-  assert.match(reference, /used through two\s+live ones/, 'the harness reference: both pilots are on record');
+  assert.match(reference, /used through three\s+live ones/, 'the harness reference: the pilots are on record');
 });
 
 test('after the proposal that followed the second live build: paths not modules, and an outcome of its own', () => {
@@ -205,6 +208,96 @@ test('after the proposal that followed the second live build: paths not modules,
   assert.match(reference, /The release-time assessment is not edited and the tag is not moved/, 'the harness reference: the release record stands');
   assert.match(reference, /A retry, a fallback, a\s+missing environment or a skipped required case is never method/, 'the harness reference: method is not a way out');
   assert.match(read('assets/run-log-template.md'), /where none is left write "unknown"/, 'the run log: an unknown time is written as unknown');
+});
+
+test('after the paired runs of one brief: a mode, a counted review, a ceiling and a way to stop', () => {
+  // One brief was built twice: by this skill in full (about fifteen hours of work, eight review
+  // passes) and by a plain session (about one hour). A blind review scored the products the same.
+  // An outside proposal was adopted with amendments: the operator chooses a mode; the review
+  // count is a number in the agreement and every pass counts; a target the design set for itself
+  // is not a promise; two failed repairs end the patching; a ceiling ends in a safe stop and
+  // never in "complete". These check that the files agree, not that an agent follows them.
+  const skillText = read('SKILL.md');
+  const limits = read('references/limits.md');
+  const designText = read('references/design.md');
+  const briefs = read('references/briefs.md');
+  const plansText = read('references/plans.md');
+  const reference = read('references/evidence-harness.md');
+  const template = read('assets/run-log-template.md');
+
+  assert.match(skillText, /one of two modes, chosen by the operator/, 'the opening: the operator chooses the mode');
+  assert.match(skillText, /\*\*One question is about size\*\*, unless the brief settled it/, 'section 2: the size question');
+  assert.match(skillText, /never a number or a method you chose yourself/, 'section 4: the agreed list holds no invented number');
+  assert.match(skillText, /two failed repairs to one behaviour mean reconsidering\s+the approach, not a third patch/, 'section 6: the repair rule');
+  assert.match(skillText, /At the ceiling stop safely, which is not stopping\s+finished/, 'section 6: a safe stop');
+  assert.doesNotMatch(skillText, /stop there with the build in a\s+releasable state/, 'section 6: the promise nobody could keep is gone');
+  assert.match(skillText, /A used-up review count or a reached\s+ceiling never makes\s+a build complete/, 'section 10: a limit is not completion');
+  assert.match(skillText, /A stopped run skips this step and the next\./, 'section 10: a stopped run is not tagged or pushed');
+  assert.match(skillText, /a run recorded as stopped goes on only as\s+`references\/limits\.md` says/, 'section 11: a stopped run is not simply resumed');
+  assert.match(skillText, /put in its place before the\s+last gate run/, 'section 10: the release file comes first');
+  assert.match(skillText, /resuming resets none of them/, 'section 11: the counts survive a resumption');
+  assert.match(skillText, /once the measure has rejected a case built to fool it/, 'section 8: a figure for the operator');
+
+  for (const heading of ['The two modes', 'Small mode, section by section', 'The review count', 'What blocks a release', 'Two failed repairs', 'The ceiling', 'How a run ends']) {
+    assert.ok(limits.includes(`\n## ${heading}\n`), `limits.md: ${heading}`);
+  }
+  assert.match(limits, /The operator chooses it/, 'limits.md: who chooses');
+  assert.match(limits, /A run does not change mode by itself/, 'limits.md: no silent promotion');
+  assert.match(limits, /\*\*Every request counts\*\*, and it is counted when it is sent/, 'limits.md: a pass by any name, charged at dispatch');
+  // The one free repeat is stated the same way in both files that speak of it.
+  for (const [name, text] of [['limits.md', limits], ['briefs.md', briefs]]) {
+    assert.match(text, /its findings are thrown away, and it is sent again once without using up\s+the count/, `${name}: a wrong-model answer`);
+  }
+  assert.match(limits, /Nothing else is sent again for free/, 'limits.md: the only exception');
+  assert.match(briefs, /nothing else is\s+repeated for free/, 'briefs.md: no other exception');
+  for (const [name, text] of [['limits.md', limits], ['briefs.md', briefs]]) {
+    assert.match(text, /came back as an error with no\s+findings/, `${name}: a request that ran no review`);
+  }
+  assert.match(limits, /There is no confirmation only when the product is left exactly as\s+the first round saw it/, 'limits.md: when a confirmation may be skipped');
+  assert.match(limits, /\*\*Give anything long a deadline before it starts\.\*\*/, 'limits.md: one unit cannot run through the ceiling');
+  assert.match(limits, /A wait during which an agent, a check or a review was still working is\s+not idle/, 'limits.md: work during a wait is active time');
+  assert.match(limits, /Nothing is released\s+or tagged from here/, 'limits.md: nothing is released at the ceiling');
+  assert.match(limits, /\*\*After the last round the product does not change\.\*\*/, 'limits.md: the loop ends');
+  assert.match(limits, /stop patching and reconsider the approach/, 'limits.md: the repair rule');
+  assert.match(limits, /does not reset the count/, 'limits.md: renaming resets nothing');
+  assert.match(limits, /\*\*At the ceiling, stop safely\.\*\* That is not the same as stopping finished/, 'limits.md: a safe stop');
+  assert.match(limits, /less the time the whole run\s+stood idle waiting on the operator/, 'limits.md: the ceiling is on active time');
+  assert.match(template, /less the time the whole run stood\s+idle in the waits below/, 'the run log: the same definition of active time');
+  assert.match(limits, /Unknown is not zero/, 'limits.md: a partial meter');
+  assert.match(limits, /not a control that holds it/, 'limits.md: policy is not called enforcement');
+  assert.match(limits, /may the run call the work that has the open blocker complete/, 'limits.md: what a run at its limit may not do');
+  assert.match(limits, /Whatever is still running\s+at its deadline is stopped, not waited for/, 'limits.md: a deadline is kept');
+
+  assert.match(designText, /so each is a \*\*commitment\*\*/, 'design.md: a requirement is a commitment');
+  assert.match(designText, /\*Targets\* are not requirements/, 'design.md: a target is not');
+  assert.match(designText, /a\s+commitment is never relabelled a target to avoid a question/, 'design.md: no relabelling');
+  assert.match(designText, /\*\*No row holds a number the operator did not ask for\.\*\*/, 'design.md: the agreed list');
+  assert.match(designText, /\*\*Always include the mode, the review count and the ceiling\*\*/, 'design.md: the limits are agreed');
+  assert.match(designText, /one built to fool it, which it\s+must reject/, 'design.md: a measure is tried first');
+  const first = designText.slice(designText.indexOf('\n## First commits\n'));
+  assert.ok(designText.includes('\n## First commits\n'), 'design.md: the list SKILL.md section 3 points to');
+  assert.match(first, /RUN: Add \.gitattributes and \.gitignore[\s\S]*RUN: Adopt the git governance baseline[\s\S]*RUN: Start the run log/, 'design.md: all three first commits, in order');
+  assert.match(designText, /It\s+becomes a commitment only when the operator chooses it/, 'design.md: only the operator promotes a target');
+  assert.doesNotMatch(designText, /only when the operator asks for it, or when you have all four/, 'design.md: evidence alone does not promote one');
+
+  assert.doesNotMatch(briefs, /a second round on changed code has found as much as the first/, 'briefs.md: the invitation to loop is gone');
+  assert.match(briefs, /Ask it two things and no more/, 'briefs.md: what a confirmation is asked');
+  assert.match(briefs, /have a Claude agent\s+that wrote none of the code review in its\s+place/, 'briefs.md: the stand-in rule moved here from SKILL.md');
+  assert.match(plansText, /two\s+failed repairs to the same behaviour/, 'plans.md: the rule copied into AGENTS.md stops an executor too');
+  assert.match(plansText, /no path has two owners/, 'plans.md: a one-file product has one owner');
+  assert.match(briefs, /plant three to five faults in all/, 'briefs.md: faults in small mode');
+
+  assert.match(plansText, /`T00-build` owns the manifest and lockfile, the tooling, the product and its tests/, 'plans.md: the build plan');
+  assert.match(plansText, /with the evidence harness also `docs\/verification\/\*\*`/, 'plans.md: RUN keeps the evidence');
+  assert.match(reference, /Add `docs\/verification\/\*\*` to RUN's `owns` list too/, 'the harness reference: the same owner');
+  assert.match(reference, /\| the receipts and the assessment kept at a release \| RUN \|/, 'the harness reference: its table agrees');
+  assert.doesNotMatch(reference, /put `docs\/verification\/\*\*` in its `owns`/, 'the harness reference: the release plan no longer owns it');
+
+  for (const row of ['Mode', 'Review count', 'Ceiling', 'Meter', 'How the run ended', 'Active time']) {
+    assert.match(template, new RegExp(`^\\| ${row} \\|`, 'm'), `the run log: ${row}`);
+  }
+  assert.match(template, /^## Clock$/m, 'the run log: the clock readings');
+  assert.match(template, /\*\*Waits on the operator\.\*\*/, 'the run log: the waits that come out of active time');
 });
 
 test('plain ASCII plus the section sign, LF line endings', () => {

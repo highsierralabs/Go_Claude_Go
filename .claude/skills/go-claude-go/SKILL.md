@@ -3,7 +3,7 @@ name: go-claude-go
 description: >-
   Start a new software build from a short brief and carry it to a finished, verified
   result without supervision: a few opening questions, a written design (architecture.md,
-  AGENTS.md, one plan per task) that the operator approves, then an autonomous build in
+  AGENTS.md, plans sized to the build) that the operator approves, then an autonomous build in
   its own repository under the git governance baseline, coming back to the operator only
   when something would change the design they approved. Use only when the operator runs
   /go-claude-go.
@@ -45,11 +45,13 @@ A long run outlives your context. The state of the run lives on disk: the plans,
 log (`docs/RUN_LOG.md`) and git. Whenever you are unsure where you are, including after a
 compaction, read this file again, then the run log, then `plans/README.md`.
 
-Keep everything in proportion to the build. A small tool gets a design of a few pages,
-three or four plans and one round of review plus one on its fixes (section 6); a large
-application gets more of each. The
-structure below is there to keep a long unattended run honest, not to be filled in for
-its own sake.
+Every run is in one of two modes, chosen by the operator and written in the run log's
+kickoff. **Small** is for a local, reversible, low-consequence deliverable that one
+implementer can build: two plans, one round of review plus one on its fixes (section 6),
+and a ceiling on active time. **Full** is this file as written. `references/limits.md`
+holds the modes, what small mode changes in each section below, the review count, the
+ceiling and how a run ends: read it before the opening questions. The structure below is
+there to keep a long unattended run honest, not to be filled in for its own sake.
 
 ## 1. Before the first question
 
@@ -72,8 +74,7 @@ its own sake.
   Read the usage figures if the local notes say where. If the sources disagree, or you
   cannot tell which figure is this session's, record what you read and call the figure
   unreadable; do not pick one. If the operator named a usage ceiling and you cannot read
-  the meter, tell them so before the first question: a ceiling nobody can measure is not a
-  ceiling.
+  the meter, tell them before the first question: a ceiling nobody can measure is none.
 - **A model with a limit of its own.** If the local notes say the model you are running on
   can run out before the build ends, do what they say about it. With no instruction, say
   so before the first question, since a main session that hits its limit stops the whole
@@ -102,10 +103,11 @@ default. Then no more questions until the design approval.
   off this machine. Choosing the private repository there is the operator's approval for
   creating it and for those pushes. Nothing is made public by this skill, ever: going
   public is a separate decision after the build.
+- **One question is about size**, unless the brief settled it: small or full mode, each
+  with what it means here (the plans, the review count, the ceiling). Recommend one.
 - **Name the build in the first question's text** ("I will call it Notelink unless you say
   otherwise"). The name becomes the folder, and its lowercase form with hyphens (the
-  *slug*) becomes the tag prefix, both before the operator next hears from you, so a rename
-  later is a nuisance.
+  *slug*) becomes the tag prefix, so a rename later is a nuisance.
 - **What you did not ask gets the cautious default**: no use of the operator's own files
   or data, nothing that costs money, the platforms you can test here. Each such default
   goes into the design as a non-goal or a verification gap, so the operator sees it at the
@@ -133,13 +135,12 @@ written, so that the design is the first thing in its history.
       --id-regex '^(T[0-9]{2}( M[0-9]+)?|RUN): '
    ```
 
-   - `--publishes` is passed for every build, private or local: it makes the `pre-push`
-     hook scan what is pushed for user-home paths, machine names and credentials, so the
-     tree stays fit to publish and going public later is a decision, not a cleanup.
-   - `--id-regex` makes every commit subject say what it belongs to, which is how the
-     operator traces a commit afterwards: `T05: ` or `T05 M2: ` for a plan's work, and
-     `RUN: ` for the run's own files (the design, the run log, the governance files; see
-     step 5). The hook is on from the first commit.
+   - `--publishes` is passed for every build, private or local: the `pre-push` hook then
+     scans what is pushed for user-home paths, machine names and credentials, so going
+     public later is a decision, not a cleanup.
+   - `--id-regex` makes every commit subject say what it belongs to: `T05: ` or
+     `T05 M2: ` for a plan's work, `RUN: ` for the run's own files (step 5). The hook is
+     on from the first commit.
    - If no repository on the machine has an identity to copy, stop and ask for the name
      and noreply address; do not commit under a machine default.
    - **Attribution follows the profile, which says off.** If the harness reminds you to
@@ -152,8 +153,7 @@ written, so that the design is the first thing in its history.
    profile records that, and that it ends there.
 4. **Run log.** Copy `assets/run-log-template.md` to `docs/RUN_LOG.md` and fill in the
    kickoff: the brief word for word, each question with the options offered and the answer
-   given, the start time and the models. This is the record of what was asked for. Only the
-   orchestrator writes it.
+   given, the mode and why, the start time and the models. Only the orchestrator writes it.
 5. **Plan tooling and the run's own files.** Copy `scripts/plans-check.mjs` from this
    skill's folder to the build's `scripts/plans-check.mjs`. It needs only Node. It checks
    that every plan parses, that dependencies resolve, and that no path has two owners.
@@ -176,14 +176,9 @@ written, so that the design is the first thing in its history.
    pilot that records which checks ran and on what: observe mode, it blocks nothing and
    replaces none of the checks, reviews or reports below. Without that request, pass over
    every mention of it in this file.
-6. **First commits**, by path, never `git add -A`, `git add .` or `git commit -a`. Where
-   `adopt.sh`'s printed next steps differ from this list, this list wins.
-   - `.gitignore` and `.gitattributes` together, as a commit of their own (baseline
-     rule 10): `RUN: Add .gitattributes and .gitignore`.
-   - `.githooks/` and `docs/GOVERNANCE.md`, after
-     `git update-index --chmod=+x .githooks/commit-msg .githooks/pre-push .githooks/check-commit-msg.sh .githooks/public-safety.sh`:
-     `RUN: Adopt the git governance baseline`.
-   - `docs/RUN_LOG.md`: `RUN: Start the run log`.
+6. **First commits**, by path, never `git add -A`, `git add .` or `git commit -a`: the
+   three listed under "First commits" in `references/design.md`. Where `adopt.sh`'s
+   printed next steps differ from that list, the list wins.
 
 ## 4. The design
 
@@ -196,7 +191,8 @@ section lists, the plan format and the reasons.
   the split into tasks, a decision log and the open risks.
   Its section **"What is agreed"** lists the parts of the design that change only with the
   operator's approval. That list is what section 8 of this file is measured against, so
-  write it with care.
+  write it with care: it holds what the user is promised, the review count and the
+  ceiling, and never a number or a method you chose yourself to get there.
 - **`AGENTS.md`**, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`: how to
   work on this build. Commands, the installed versions, what the stack really does at
   those versions, the plan-file rules, the definition of done, the git rules, and how this
@@ -225,10 +221,9 @@ How to do it well:
   what cannot be verified on this machine (a real phone, another browser, a person's ear)
   so that it is a known gap at approval, not a surprise at the end.
 - **Who writes it.** You do: the design is the orchestrator's own work. The local notes
-  or the brief may instead give it to a designer subagent on a named model. A designer
-  writes only inside the build folder, runs no git command that writes, and gets the
-  brief, the questions and answers word for word and everything you found in section 1,
-  because it cannot ask the operator anything.
+  or the brief may instead give it to a designer subagent on a named model, which writes
+  only inside the build folder, runs no git command that writes, and gets the brief, the
+  questions and answers word for word and everything you found in section 1.
 
 ## 5. Design approval
 
@@ -240,8 +235,7 @@ theirs to ignore.
    its Purpose, so that `node scripts/plans-check.mjs --unowned` can prove the split the
    operator is about to approve: every path owned once. Run it. The bodies of the plans
    may still be being written: for a large split, start planning subagents on them before
-   you ask, so the wait is not idle. Plans are cheap to revise if the operator changes
-   something; code is not.
+   you ask, so the wait is not idle.
 2. **Commit the design**: `architecture.md`, `AGENTS.md`, `CLAUDE.md`, `plans/README.md`
    and the plans as they stand, as `RUN: Add design 1 for approval`.
 3. Give the operator a **one-screen summary** as your message: what they will get, the
@@ -268,8 +262,8 @@ section 8 says.
 
 You are the orchestrator: you hold the design, hand out the work, check what comes back,
 commit it, and decide what happens next. `references/briefs.md` has what each kind of
-subagent brief must carry. A small build with two or three serial tasks may be done by you
-alone, plan by plan; the checks below still apply.
+subagent brief must carry. In small mode one implementer builds the one build plan, and
+several of the bullets below change: `references/limits.md` has the table.
 
 - **Which model does the work.** Subagents run on the model of the session the operator
   started the skill in: that is the model they chose for this build. The local notes or
@@ -307,10 +301,12 @@ alone, plan by plan; the checks below still apply.
   agent that wrote none of the code, and a pass by an agent that uses the build as a
   stranger would, on the production build. On past builds each of these found real defects
   the authors' own checks had missed. Send findings to the plan that owns the code.
-- **How many rounds.** Count from the product, the code the user gets. A small build gets
-  one round on the product and one on its fixes; a larger one repeats until a round finds
-  nothing that matters in the product. Past that, run a round only when product code has
-  changed since the last one, and on that change alone. A finding in a check, a test or a
+- **How many rounds.** The number is in the agreement, and every pass counts, whatever it
+  is called (`references/limits.md`, "The review count"). A small build gets
+  one round on the product and one on its fixes; a full build gets the number its design
+  proposed. After the last round the product does not change. Only a finding that blocks
+  the release has to be fixed, and two failed repairs to one behaviour mean reconsidering
+  the approach, not a third patch (the same file). A finding in a check, a test or a
   tool is fixed when a plausible mistake in the product would slip past it, when it
   rejects the product as it is, or when it reports what it did not measure; show the fix
   as a test that fails once and then passes, not with another round. Otherwise write it
@@ -318,16 +314,11 @@ alone, plan by plan; the checks below still apply.
 - **Keep review files outside the build folder, not in its scratch:** the requests, the
   reviewer's output, your triage. The run log and the plans hold triage too, so see
   `references/briefs.md` for what each kind of round is given and what to call it.
-- **Review rounds go to the reviewer the local notes name, every round.** That includes
-  the rounds on the fixes and any review you add earlier in the build. A review by another
-  Claude agent does not stand in for it: the operator chose that reviewer because it is a
-  different model with different blind spots. For each round, read which model actually
-  ran from the tool's own output, not from what you asked for, and enter the round in the
-  run log's "Reviews" table. A round that ran on another model is not a review round:
-  run it again. If the reviewer cannot be had (signed out, its own limit reached), wait
-  and retry while other work continues; if it still cannot, record an incident, have a
-  Claude agent that wrote none of the code review in its place so the build is not
-  released unreviewed, and say so in the first lines of the closeout.
+- **Review rounds go to the reviewer the local notes name, every round**, the rounds on
+  fixes included. A review by another Claude agent does not stand in for it. For each
+  round, read which model actually ran from the tool's own output, not from what you
+  asked for, and enter the round in the run log's "Reviews" table. A round on the wrong
+  model, or a reviewer that cannot be had: `references/briefs.md`, "Reviewer".
 - **Verify like a user.** The production build, not the dev server; a real browser, device
   or shell, not a mock. A check that cannot fail is not evidence: show a new test failing
   once, and before the first review round break each output path of the product once
@@ -338,16 +329,15 @@ alone, plan by plan; the checks below still apply.
   agents start, and check for ones left behind. A browser driven by a check gets a
   throwaway profile folder inside the build's ignored scratch space, never the operator's
   own profile. Installing what the build or its checks need (a runtime, a test browser, a
-  package and its cache) is yours to do; list it in the closeout. Anything that changes
-  how the machine behaves for the operator (system settings, services, `PATH`, global
-  configuration, another project's files) is not.
-- **Ceilings.** If the operator named a usage ceiling (in the brief, the answers or the
-  local notes), read the meter at each unit boundary and stop there with the build in a
-  releasable state. With no ceiling, the build ends when it is finished (section 10).
-- **A subagent's model runs out.** Note it in the run log, start that task again on
-  another model the local notes allow for subagents, with a brief that says what the first
-  attempt left in the tree, and carry on. That is an incident (section 9), not a reason
-  to stop.
+  package) is yours to do; list it in the closeout. Anything that changes how the machine
+  behaves for the operator (settings, services, `PATH`, another project's files) is not.
+- **Ceilings.** A small run always has one, on active time; a full run has one if the
+  operator named it. Read the clock, and the meter if it can be read, at each unit
+  boundary and write it in the run log. At the ceiling stop safely, which is not stopping
+  finished: `references/limits.md`, "The ceiling". With none, the run ends as section 10 says.
+- **A subagent's model runs out.** That is an incident (section 9), not a reason to stop:
+  start the task again on another model the local notes allow for subagents, with a brief
+  that says what the first attempt left in the tree.
 
 ## 7. What is yours to settle
 
@@ -418,7 +408,8 @@ cannot be met inside the design: what you tried, what you measured.
 
 1. Write a design change request in the run log, `DC-nn`: which agreed item it touches,
    the evidence, at least two ways forward with what each costs and which you recommend,
-   what is blocked meanwhile and what is not.
+   what is blocked meanwhile and what is not. A figure from a measure written for the
+   occasion is evidence only once the measure has rejected a case built to fool it.
 2. Set the affected plans to `blocked`. **Keep everything else moving**: start the work
    that does not depend on the answer before you ask, so it runs while you wait.
 3. Ask with AskUserQuestion, recommended option first. Write the question to stand alone:
@@ -444,15 +435,20 @@ incident; it goes to the plan that owns the code.
 
 ## 10. Finished, release and closeout
 
-The build is finished when every requirement in `architecture.md` is met and verified or
-is listed as unverifiable here with the reason, every plan is `done` or `abandoned` with
+The build is complete when every requirement in `architecture.md` is met and verified or
+is one the approved design names as unverifiable here, every plan is `done` or `abandoned` with
 its outcome written, the gate (with `plans-check --unowned`) and every release check the
-design lists outside it are green over the committed tree, and the last round of review
-section 6 calls for and the stranger's-eyes testing found nothing that matters in the
-product. "It runs" is not finished, and neither is "the first version works".
+design lists outside it are green over the committed tree, and the review the agreement
+calls for has run with no finding that blocks the release left open. "It runs" is not
+complete, and neither is "the first version works". A run can also end complete with
+limits the operator approved, or stopped (blocked, or at its ceiling); a stopped run is
+closed out and committed and gets no release tag. A used-up review count or a reached
+ceiling never makes a build complete: `references/limits.md`, "How a run ends".
 
 The last plan is the release task. It owns and writes:
 
+- the **release file or package**, where the build ships one that is not itself a file
+  the build's plans edit, put in its place before the last gate run, so nothing goes stale;
 - the **README**: what it is, how to run it, how it was built, and a section "What was
   checked, and what was not";
 - **third-party notices** for anything shipped that is not yours. **No licence file**
@@ -467,12 +463,13 @@ Then you, as orchestrator:
    the evidence harness, first do the steps its reference lists under "At the release";
    its table adds to the closeout and replaces none of it.
 3. Run the gate and the release checks over the committed tree, and tag that commit
-   `<slug>-v1.0.0`, annotated.
+   `<slug>-v1.0.0`, annotated. A stopped run skips this step and the next.
 4. **Delivery.** With a private remote: `git push --follow-tags`. With local only: no
    remote and no push; say that no copy exists off the machine.
 
 End with a report to the operator, short enough to read on a phone:
 
+- how the run ended: complete, complete with approved limits, or stopped and why;
 - what was built, where it is, and how to run it;
 - what was verified and how, and what was not;
 - who reviewed it: the tool, the model as it reported itself, the number of rounds and
@@ -481,7 +478,8 @@ End with a report to the operator, short enough to read on a phone:
 - the decisions made for the operator (section 7's list);
 - every incident of the run and how it stands;
 - what is unfinished or uncertain, and what you would do next;
-- start and finish times, the usage figures if you can read them, what was installed;
+- start and finish times, the active time against the ceiling, the rounds used of the
+  count, the usage figures with what they cover, what was installed;
 - anything waiting on them: a push, a licence, going public, a line for their workspace
   notes. Propose those; do not do them.
 
@@ -494,5 +492,7 @@ then in the build folder `docs/RUN_LOG.md`, `AGENTS.md`, `architecture.md`,
 task's work in flight, a forgotten artifact, or a stray file. Check that no other session
 is still working in the tree before you start anything: two orchestrators in one tree
 launch duplicate work and collide on commits. Add a row under "Resumptions" in the run log
-with the time, and continue from the first step of this file that is not done. If the
-design was never approved, the next step is section 5, not code.
+with the time, and continue from the first step of this file that is not done. The mode,
+the rounds used, the failed repairs and the active time carry over from the run log and
+the plans: resuming resets none of them, and a run recorded as stopped goes on only as
+`references/limits.md` says. If the design was never approved, next is section 5, not code.

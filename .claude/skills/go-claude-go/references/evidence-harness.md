@@ -1,8 +1,10 @@
 # The evidence harness
 
 Read this when a build uses the evidence harness (SKILL.md section 3 says when). It is a
-pilot, observe mode only. It has been replayed on one finished build and used through two
-live ones. The second (Synthwave Hologram Viewer, 2026-12-08, with runner 0.3.0) logged
+pilot, observe mode only. It has been replayed on one finished build and used through three
+live ones. The third (a single-file page, 2026-12-10, with runner 0.4.0) ran its gate once
+more than it needed to at the release and could not close its release plan before its own
+assessment; "Setting up" step 4 and "At the release" below answer both. The second (Synthwave Hologram Viewer, 2026-12-08, with runner 0.3.0) logged
 two incidents for it: I-01, a check's rounding tolerance read as a qualification, and
 I-03, `assess` run twice for its table and its document; both are answered in "While
 building" and "At the release" below. A proposal written after that build was adopted as
@@ -44,9 +46,12 @@ has bitten once already:
 2. Add `.gcg/runs/` and `.gcg/assessments/` to `.gitignore`. They are generated.
 3. Add `.gcg/contract.json` and `.gcg/open-items.json` to RUN's `owns` list in
    `plans/README.md`. Only the orchestrator writes them.
-4. When the release task's plan is written, put `docs/verification/**` in its `owns`
-   list. Without an owner the receipts kept at the release fail `plans-check --unowned`,
-   in the gate, at the worst moment.
+4. Add `docs/verification/**` to RUN's `owns` list too. Without an owner the receipts
+   kept at the release fail `plans-check --unowned`, in the gate, at the worst moment.
+   They are RUN's and not the release task's because the assessment counts a plan that is
+   not `done` as a blocker: a release plan that owned the kept evidence could not be
+   `done` until its own assessment had been made, and on the third build it was closed
+   with that step handed to the orchestrator. The release plan now finishes first.
 5. Copy `assets/open-items-template.json` to `.gcg/open-items.json`. The contract comes
    later (below); until it exists the runner refuses every command, which is right.
 
@@ -134,7 +139,11 @@ the receipt cannot give, and its reason says so.
 
 An executor
 may run a registered check through the runner too and
-give the receipt's id in its report; that receipt does not stand in for your own run. A
+give the receipt's id in its report; that receipt does not stand in for your own run. In
+small mode (`limits.md`) your own run is the gate, once at each milestone you commit, and
+the contract registers the gate, a release-file check only if the build ships a file or
+package apart from what the build plan edits, and at most one obligation for each
+commitment: you do not repeat every registered check the executor ran. A
 check that fails or is inconclusive is recorded as that: do not delete a run folder, do
 not run again in the hope of a better receipt without fixing something, and do not edit a
 receipt. When the operator tests something by hand, run `record` as you hand the file
@@ -149,7 +158,12 @@ is to something under "What is agreed", it is a design change request like any o
 uncertainty that bears on a requirement or the release goes in `.gcg/open-items.json`,
 with what would resolve it; a passing debugging hunch does not.
 
-**At the release** (SKILL.md section 10). In this order, inside that section's step 2:
+**At the release** (SKILL.md section 10). The order matters more than any step: the
+release file is in its place, the release plan is `done` and the product is frozen
+before the first of these, so that nothing below makes evidence stale by moving a file.
+On the third build the gate ran once more than it needed to at the release, because the
+release file, an input of the product obligations, was copied into place after a green
+run. Then, inside that section's step 2:
 
 1. With the tree quiet and the release file in place, run `status`. For each obligation
    on a check that is not `current`, or whose row names a later run that left no receipt
@@ -218,7 +232,7 @@ In a build (paths from the build root):
 | `.gcg/open-items.json` | unresolved questions that affect a decision; optional | RUN | yes |
 | `.gcg/runs/<run-id>/` | one folder per run: the receipt and its supporting output | generated | no (ignored) |
 | `.gcg/assessments/<id>.json` | one file per assessment | generated | no (ignored) |
-| `docs/verification/<release tag>/` | the receipts and the assessment kept at a release | the release task | yes |
+| `docs/verification/<release tag>/` | the receipts and the assessment kept at a release | RUN | yes |
 
 Templates, in the skill folder: `assets/evidence-contract-template.json` and
 `assets/open-items-template.json`.

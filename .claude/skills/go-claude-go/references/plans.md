@@ -28,8 +28,9 @@ task's code. Aim for that, and the rest follows.
 - **Then the serial end**: integration (the shipped entry point that wires the parts
   together), a balance or polish pass that owns no paths and may retune numbers anywhere
   while nothing else is running, and release. The release task always exists, however
-  small: it owns the README and the third-party notices, and is the one plan allowed to
-  be short.
+  small: it owns the README, the third-party notices and the release file or package if
+  there is one, and is the one plan allowed to be short. It is `done` before the
+  closeout: the evidence kept at a release belongs to RUN, not to it.
 - **Size.** Apart from release, a task is worth a plan when it is more than an hour of an
   agent's work and has more than one reasonable approach. A small tool may be three or
   four tasks; a large application ten to fifteen. Two tasks that cannot be checked
@@ -58,6 +59,26 @@ screenshot, run the task check), state it once in the index rather than in each 
 
 ## Small builds
 
+**In small mode (`limits.md`) there are two plans**, and "Splitting the work" above does
+not apply: nothing is cut along the module map, and `T00` is not only the foundation.
+
+- `T00-build` owns the manifest and lockfile, the tooling, the product and its tests. Its
+  milestones are the old tasks in order, two or three of them: setup (the stack pinned,
+  the gate command, something to look at), the build, the checks and their planted
+  faults. One implementer runs it from start to finish.
+- `T01-release` owns the README, the third-party notices, and the release file or
+  package where that is a copy or a package apart from what `T00-build` edits (a built
+  file copied to `docs/release/`, an archive). A product that ships as the very file the
+  implementer edits stays `T00-build`'s: no path has two owners. The plan is short, and
+  it is `done` when its files are in place and the gate has passed with them there:
+  before the closeout, not after it.
+- RUN owns what it always owns, and with the evidence harness also `docs/verification/**`
+  (`evidence-harness.md`): the evidence kept at a release is the run's record, so no plan
+  has to wait on its own assessment to be `done`.
+
+Run `node scripts/plans-check.mjs --unowned` on that layout before the design is
+committed, as for any split.
+
 The twelve headings exist so that a large task can be picked up cold by an agent that has
 never seen it. A small task does not need all of them filled.
 
@@ -68,7 +89,9 @@ never seen it. A small task does not need all of them filled.
   where plans live and what the frontmatter means, the status table, "Deviations", and
   "On completion". Add "Parallel tasks" only if tasks will run in parallel.
 - What does not shrink: every task has a plan before its code, every path has one owner,
-  and Progress and the Decision log are kept as the work goes.
+  and Progress and the Decision log are kept as the work goes. Progress also carries the
+  count of failed repairs to each behaviour (`limits.md`, "Two failed repairs"), so that
+  a fresh agent or a resumed run does not start the count again.
 
 ---
 
@@ -155,15 +178,20 @@ Status lives only in the plan's frontmatter. Bump `updated` with every change.
 - If the plan and the disk disagree about what exists, the disk wins and the plan is
   corrected.
 - Once a plan is `ready`, run it through without waiting for approval of each step. Stop
-  only for a contract change you cannot work without, or for a change to what is agreed.
+  and report to the orchestrator, with the state written in Progress, for one of four
+  things only: a contract change you cannot work without; a change to what is agreed; two
+  failed repairs to the same behaviour, each of which failed its check or broke something
+  beside it (do not try a third of the same kind); or the time the brief gave you
+  running out.
 
 ### Deviations
 
 - **Small course change:** amend the plan and add a Decision log entry.
 - **Contract change needed:** do not widen a type locally or route round it with a cast.
-  File the request in section 11, set `blocked` if you cannot continue without it, and
-  tell the orchestrator, who owns the contracts. Additive changes are normally granted at
-  once. A breaking change that rewrites other plans is a design matter (next item).
+  File the request under "Contract change requests" in your plan (a short plan adds the
+  heading), set `blocked` if you cannot continue without it, and tell the orchestrator,
+  who decides it; the plan that owns the contract file makes the edit. Additive changes
+  are normally granted at once. A breaking change that rewrites other plans is a design matter (next item).
 - **A change to what is agreed** (`architecture.md`, "What is agreed"): do not decide it.
   Record what you found and the evidence in your plan, set `blocked`, and report to the
   orchestrator, who takes it to the operator.
@@ -195,7 +223,9 @@ Status lives only in the plan's frontmatter. Bump `updated` with every change.
 1. Run the acceptance list and paste the short evidence into the plan.
 2. Write Outcomes, including what was not verified.
 3. Set `status: done` and bump `updated`.
-4. Do not extend scope quietly. Follow-ups go in a new plan or a change request.
+4. Do not extend scope quietly. Follow-ups go in a new plan or a change request; in
+   small mode, in a new milestone of the build plan or in the closeout, never a third
+   plan.
 
 ---
 

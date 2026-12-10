@@ -302,6 +302,59 @@ test("the run's own files have an owner, RUN, listed in the plan index", () => {
   );
 });
 
+test('the small-mode layout passes: one build plan, the release plan, and RUN with the kept evidence', () => {
+  // references/plans.md, "Small builds": T00 is the whole build and not only the foundation, the
+  // release plan owns the README and the release file, and the evidence kept at a release is
+  // RUN's, so that the release plan can be done before its own assessment exists.
+  const index = [
+    '---',
+    'owns: [architecture.md, AGENTS.md, CLAUDE.md, docs/GOVERNANCE.md, docs/RUN_LOG.md, .gitattributes, .gitignore,',
+    '       .githooks/**, .gcg/contract.json, .gcg/open-items.json, docs/verification/**]',
+    '---',
+    '',
+    '# Plans',
+    '',
+  ].join('\n');
+  withBuild(
+    {
+      'plans/README.md': index,
+      'plans/T00-build.md': plan('T00-build', { owns: '[package.json, package-lock.json, scripts/**, src/**, tests/**]', status: 'done' }),
+      'plans/T01-release.md': plan('T01-release', { owns: '[README.md, THIRD_PARTY_NOTICES.md, docs/release/**]', depends_on: '[T00]', status: 'done' }),
+      'architecture.md': '# design\n',
+      'AGENTS.md': '# agents\n',
+      'CLAUDE.md': '@AGENTS.md\n',
+      'docs/GOVERNANCE.md': '# profile\n',
+      'docs/RUN_LOG.md': '# log\n',
+      '.gitattributes': '* text=auto eol=lf\n',
+      '.gitignore': 'node_modules/\n.gcg/runs/\n.gcg/assessments/\n',
+      '.githooks/commit-msg': '#!/bin/sh\n',
+      '.gcg/contract.json': '{}\n',
+      '.gcg/open-items.json': '{}\n',
+      '.gcg/runs/x/receipt.json': '{}\n',
+      'docs/verification/thing-v1.0.0/run.json': '{}\n',
+      'docs/verification/thing-v1.0.0/assessment.json': '{}\n',
+      'package.json': '{}\n',
+      'package-lock.json': '{}\n',
+      'scripts/plans-check.mjs': '\n',
+      'scripts/build.mjs': '\n',
+      'src/main.js': '\n',
+      'tests/main.test.mjs': '\n',
+      'README.md': '# thing\n',
+      'THIRD_PARTY_NOTICES.md': 'none\n',
+      'docs/release/thing.html': '<!doctype html>\n',
+    },
+    (root) => {
+      assert.equal(spawnSync('git', ['init', '-q', '-b', 'main', root]).status, 0);
+      const r = run(root, '--unowned');
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /2 plans/);
+      assert.deepEqual(run(root, '--owner', 'docs/verification/thing-v1.0.0/run.json'), { code: 0, out: 'RUN\n' });
+      assert.deepEqual(run(root, '--owner', 'docs/release/thing.html'), { code: 0, out: 'T01-release\n' });
+      assert.deepEqual(run(root, '--owner', 'src/main.js'), { code: 0, out: 'T00-build\n' });
+    },
+  );
+});
+
 test('a plan may not own what the run owns', () => {
   withBuild(
     {

@@ -73,7 +73,11 @@ files it is writing. Writes no code.
 authority for scope; names the per-task check; and asks for the plan to be kept current
 (Progress, Surprises, Decision log) as the work goes, with `status: done` set only when
 the acceptance list has passed and the evidence is in the plan. One executor per plan. For
-a task that failed or stopped once, say what the first attempt left in the tree.
+a task that failed or stopped once, say what the first attempt left in the tree. The
+brief also carries the limits the task works inside: the mode, the time left under the
+ceiling and when to stop and report, which numbers are targets it may move and which
+statements are commitments it may not, the gaps the design already names, and the rule
+on two failed repairs (`limits.md`), with any count already run up on a behaviour.
 
 **Reviewer.** The reviewer the local notes name, on the model they name, for every round
 (SKILL.md section 6); with no reviewer named, an agent that wrote none of the code. It
@@ -83,21 +87,41 @@ contract broken, a check that cannot fail. Not style. It reads and reports; it c
 nothing. Give it the code and the design, not your opinion of them: a reviewer handed a
 conclusion tends to return it. Ask for findings as a numbered list, each with the file,
 the line and what would show the defect, so each can be confirmed or dismissed. Confirm a
-finding yourself before it goes to the owning plan; a reviewer can be wrong. Review the
-fixes too; a second round on changed code has found as much as the first. How many
-rounds, and which findings in a check are worth a fix, is in SKILL.md section 6: say in
-the request which paths are the product and that a finding there comes first. The count
-of rounds is not a release rule: a finding that blocks the release is fixed or the build
-pauses, however many rounds have run. A round beyond the count gets a row in the run
-log's Reviews table like any other, and "What was reviewed" there names the change or the
-defect that called for it.
+finding yourself before it goes to the owning plan; a reviewer can be wrong. How many
+rounds is a number in the agreement, and every request counts, whatever it is called
+(`limits.md`, "The review count"). Say in the request which paths are the product and
+that a finding there comes first; give it the commitments as the design words them, and
+ask it to mark each finding as one that leaves a commitment unmet in ordinary use, with
+the steps that show it, or as something less. That marking is its opinion: what blocks
+is your call, by the three tests in `limits.md`. The count is a limit and not a target: a
+blocker still open when the count is used up ends the review loop and no further round is
+sent; the run then does what "How a run ends" allows. Every request gets a row in the
+run log's Reviews table, numbered against the count ("2 of 2"), opened when it is sent.
+
+**The reviewer's model, and a reviewer that cannot be had.** The operator chose the named
+reviewer because it is a different model with different blind spots, so a review by
+another Claude agent does not stand in for it. A request answered by the wrong model is
+an incident: its findings are thrown away, and it is sent again once without using up
+the count. If the reviewer cannot be had (signed out, its own limit reached, the wrong
+model twice), wait and try again while other work continues, inside the ceiling: a
+request that came back as an error with no findings ran no review, and goes again under
+the same number (`limits.md`, "The review count", has both rules, and nothing else is
+repeated for free). If it still cannot be had, record an incident, have a Claude agent
+that wrote none of the code review in its place so that the build is not released
+unreviewed, and say so in the first lines of the closeout. That substitution is the
+standing rule and needs no question, unless the operator put the reviewer by name on the
+agreed list, when it is a design change (SKILL.md section 8). The stand-in's round takes
+the number the failed request had; it adds none to the count.
 
 There are two kinds of round, and they are given different things. A round that looks
 for defects gets the product, its tests, the design and the contracts, as a list of paths
 or, better, a copy of only those files; it gets none of your triage, no earlier round's findings and
 not the run log's notes on them. A round on fixes gets each finding, what shows it and
 the changed paths: it is meant to know the defect, so it checks the fix and is not a
-second independent look. Keep the requests, the reviewer's output and your triage outside
+second independent look. Ask it two things and no more: is each finding fixed, and did a
+fix break something beside it. It is not asked to search the rest of the build again;
+what it reports from outside the changed paths is triaged like any finding, and is
+written down as a limit unless it blocks. Keep the requests, the reviewer's output and your triage outside
 the build folder, and give the request to the reviewer directly. That keeps them out of
 the build's scratch and no more: a reviewer that can read the build folder can read the
 run log and the plans, which record triage too. Call a round unprimed only as far as what
@@ -116,7 +140,10 @@ points at the copy and at nothing in the build, and carries what `architecture.m
 section 1 promises as text. Asked to try to do what is promised, and to report what
 confused, broke, looked wrong or was slow, with the steps to see it again, and to say
 what it saw of how the product was made (source, the design, notes for agents), if
-anything. Enter that in the run log beside its findings.
+anything. Enter that in the run log beside its findings. Run it before the first review
+round's repairs are made, so that one batch of repairs serves both; in small mode there
+is at most one such pass. Where the reviewer cannot drive the product itself, say so in
+the run log: reading a log of someone else's session is not a hands-on test.
 
 ## Breaking it on purpose
 
@@ -140,7 +167,9 @@ needs both before its first review round.
   case passes is a gap. Close it with the crudest case that fails on it (`design.md`,
   section 6), or name it in the design's verification table as resting on an inspection;
   do not leave it unsaid. A second fault on one path is for another way of failing that
-  would change a decision, never for a count: this is not a mutation campaign.
+  would change a decision, never for a count: this is not a mutation campaign. In small
+  mode plant three to five faults in all, on the paths a user would notice first, and
+  say in the plan which paths were left out.
 
 Only copies are broken, never the tree or the release file, and a path that stores or
 sends is pointed at a throwaway target first: no real message goes out and no real data
@@ -157,7 +186,9 @@ faults there passed the whole gate until two cases read the picture.
 A report is a claim until you have checked it. Run the task's check yourself. Look at what
 was built. Read the plan's Surprises and Decision log: that is where a quiet departure
 from the design shows up. Then commit that plan's owned paths, by path. If the report and
-the tree disagree, the tree wins.
+the tree disagree, the tree wins. In small mode your own run is the gate, once at each
+milestone you commit: run a check again because its evidence changed or cannot be
+trusted, not because a second role exists.
 
 Start a fresh agent for a new unit of work. Send a follow-up to an agent that is still
 alive only for a fix inside what it just built: a resumed agent pays for its whole history
