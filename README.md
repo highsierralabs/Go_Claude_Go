@@ -11,7 +11,8 @@ What happens next:
    change the design, whether the build stays local or gets a private GitHub
    repository as an off-machine copy, and how big a run you want. **Small mode** is for a
    local, low-consequence deliverable: one implementer, two plans, one review round and
-   one confirmation, and a ceiling on active time. **Full mode** is the run described
+   one confirmation (one more repair and confirmation held back for a blocker), and a
+   ceiling on active time. **Full mode** is the run described
    below.
 2. **A new repository** under the [git governance baseline](https://github.com/highsierralabs/Git_Governance):
    repo-local identity, validating hooks, a profile, and commit subjects that say what

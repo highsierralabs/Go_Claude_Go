@@ -302,15 +302,15 @@ several of the bullets below change: `references/limits.md` has the table.
   stranger would, on the production build. On past builds each of these found real defects
   the authors' own checks had missed. Send findings to the plan that owns the code.
 - **How many rounds.** The number is in the agreement, and every pass counts, whatever it
-  is called (`references/limits.md`, "The review count"). A small build gets
-  one round on the product and one on its fixes; a full build gets the number its design
-  proposed. After the last round the product does not change. Only a finding that blocks
-  the release has to be fixed, and two failed repairs to one behaviour mean reconsidering
-  the approach, not a third patch (the same file). A finding in a check, a test or a
-  tool is fixed when a plausible mistake in the product would slip past it, when it
-  rejects the product as it is, or when it reports what it did not measure; show the fix
-  as a test that fails once and then passes, not with another round. Otherwise write it
-  down as a limit and move on. Do not spend rounds hardening the checks.
+  is called (`references/limits.md`, "The review count"). A small build gets one round on
+  the product and one on its fixes, with a reserve for a blocker; a full build gets the
+  number its design proposed. After the last round the product does not change. Only a
+  finding that blocks the release has to be fixed, and two failed repairs to one behaviour
+  mean reconsidering the approach, not a third patch (the same file). A finding in a
+  check, a test or a tool is fixed when a plausible mistake in the product would slip past
+  it, when it rejects the product as it is, or when it reports what it did not measure;
+  show the fix as a test that fails once and then passes, not with another round.
+  Otherwise write it down as a limit and move on. Do not spend rounds hardening the checks.
 - **Keep review files outside the build folder, not in its scratch:** the requests, the
   reviewer's output, your triage. The run log and the plans hold triage too, so see
   `references/briefs.md` for what each kind of round is given and what to call it.

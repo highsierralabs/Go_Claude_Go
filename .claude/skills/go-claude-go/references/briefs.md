@@ -97,6 +97,8 @@ is your call, by the three tests in `limits.md`. The count is a limit and not a 
 blocker still open when the count is used up ends the review loop and no further round is
 sent; the run then does what "How a run ends" allows. Every request gets a row in the
 run log's Reviews table, numbered against the count ("2 of 2"), opened when it is sent.
+In small mode the count holds a reserve, one more repair and its confirmation, used
+without a question and only for a blocker the confirmation leaves open (`limits.md`).
 
 **The reviewer's model, and a reviewer that cannot be had.** The operator chose the named
 reviewer because it is a different model with different blind spots, so a review by

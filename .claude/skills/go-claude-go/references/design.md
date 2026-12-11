@@ -182,8 +182,8 @@ may change it and records why in the decision log (§9).
 ```
 
 In small mode the last row reads, with the figure the local notes or the operator gave:
-"Small mode. Review: one round and one confirmation, every pass counted. Ceiling: <figure>
-of active time". The
+"Small mode. Review: one round and one confirmation, and one more repair and confirmation
+held for a blocker; every pass counted. Ceiling: <figure> of active time". The
 rows on the module map and the system design usually go: with one build plan there is
 little structure for the operator to fix.
 

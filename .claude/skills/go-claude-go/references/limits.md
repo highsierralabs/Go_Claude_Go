@@ -50,7 +50,7 @@ before code, and reporting only what was run.
 | 6, checking | No per-task check is built: with one plan the gate is the executor's check, and its brief names the gate. The executor runs it as it works. Your own run is the gate, once at each milestone you commit: do not also repeat each check the executor ran because there are two roles. Look at what was built yourself, each time |
 | 6, faults | Three to five planted faults, on the output paths a user would notice first (`briefs.md`, "Breaking it on purpose"); the plan says which paths were left out |
 | 6, stranger | At most one stranger's-eyes pass, before the review round's repairs, so one batch of repairs serves both. It is testing, not a round, and its time is inside the ceiling |
-| 6, review | One round on the product and one confirmation of its repairs ("The review count") |
+| 6, review | One round on the product and one confirmation of its repairs, with one more repair and its confirmation held in reserve for a blocker ("The review count") |
 | 6, ceiling | Always set ("The ceiling") |
 | 7, new plans | Work that turns out to need splitting becomes a milestone of `T00-build`, not a new plan. A third plan is a change of mode, and that is the operator's |
 | 10, closeout | How the run ended, what was delivered, what was checked and how, the limits, what is open and what would settle it, the time and the usage |
@@ -63,8 +63,9 @@ exist.
 ## The review count
 
 The number of review rounds is in the agreement the operator approves (`design.md`, "What
-is agreed"): one round on the product and one confirmation in small mode; in full mode
-the number the design proposes, three unless it gives a reason for another.
+is agreed"): one round on the product and one confirmation in small mode, with one more
+repair and its confirmation held in reserve; in full mode the number the design proposes,
+three unless it gives a reason for another.
 
 - **Every request counts**, and it is counted when it is sent: a round that looks for
   defects, a round on fixes, and any pass called narrow, follow-up or confirmation. Its
@@ -89,6 +90,20 @@ the number the design proposes, three unless it gives a reason for another.
   the first round saw it: do not spend one to fill the allowance, and do not skip one
   after a change, however small or whoever asked for it (the reviewer, the stranger's
   pass, you).
+- **The reserve, in small mode.** The agreement carries one more repair and one more
+  confirmation, for one case only: the confirmation leaves a blocker open ("What blocks
+  a release"), because a repair was incomplete or broke something beside it. Use it
+  without asking the operator, who agreed to it with the design. The repair is confined to
+  the blocker and brings a check that fails on the build as it stands and passes after
+  it. The second confirmation is given that change alone, is asked the same two things,
+  and counts like any request ("3 of 3"). The reserve is not for a finding that does not
+  block, and it sets aside neither "Two failed repairs" nor the ceiling: when the repair
+  would be a third attempt at one behaviour, or what is left of the ceiling cannot hold
+  the repair, its confirmation and the closeout, the run ends as "How a run ends" says. So
+  does a run with a blocker still open after the reserve. Full mode has none: its number
+  is the design's. The reserve was added after the first small run, where one repair of
+  the batch broke a commitment and the only way on was a question to an operator who had
+  asked for none after the design approval.
 - **After the last round the product does not change.** What that round found and does
   not block is written down as a limit. A product change after it reopens the candidate:
   it needs its checks and a round, from what is left of the count or from the operator.
@@ -178,7 +193,8 @@ in one question that says what going on would cost, for a continuation with a ne
 figure.
 
 **With a blocker still open and the count used up, inside the ceiling,** the run may do
-one of three things. It may go back to an earlier commit that was gated, was seen by a
+one of three things. In small mode the count is used up only when the reserve is.
+It may go back to an earlier commit that was gated, was seen by a
 round and meets every condition of "complete" by itself, if there is one and the time
 left covers its closeout: that commit is then the build, it is released as complete, and
 the later work with the blocker is left out of it and described in the closeout. It may

@@ -89,10 +89,10 @@ test('review rounds are counted from the product, and review files stay outside 
   // The first live build ran six rounds on a 3 kB file; four of them hardened the checks, and
   // two read the orchestrator's triage of the round before from the build's scratch folder.
   const skillText = read('SKILL.md');
-  assert.match(skillText, /A small build gets\s+one round on the product and one on its fixes/, 'section 6: a small build');
+  assert.match(skillText, /A small build gets one round on\s+the product and one on its fixes, with a reserve for a blocker/, 'section 6: a small build');
   assert.doesNotMatch(skillText, /run a round only when product code has\s+changed since the last one/, 'section 6: the clause that let a run add passes is gone');
   assert.match(skillText, /After the last round the product does not change\./, 'section 6: when the rounds end');
-  assert.match(skillText, /fixed when a plausible mistake in the product would slip past it/, 'section 6: a finding in a check');
+  assert.match(skillText, /fixed when a plausible mistake in the product would slip past\s+it/, 'section 6: a finding in a check');
   assert.doesNotMatch(skillText, /Repeat until a round finds nothing that matters\./, 'the rule with no ceiling is gone');
   assert.match(skillText, /one round of review plus one on its fixes \(section 6\)/, 'section 1 agrees with section 6');
   assert.match(skillText, /Keep review files outside the build folder, not in its scratch/, 'section 6: where review files go');
@@ -105,7 +105,7 @@ test('after the first live build: a check is fixed for three reasons, and a roun
   // not by another round. And moving review files out of the build folder is not a boundary.
   const skillText = read('SKILL.md');
   assert.doesNotMatch(skillText, /repeats until a round finds\s+nothing that matters/, 'section 6: no build has a rule without a number');
-  assert.match(skillText, /a full build gets the number its design\s+proposed/, 'section 6: the larger build has a number too');
+  assert.match(skillText, /a full build gets the\s+number its design proposed/, 'section 6: the larger build has a number too');
   assert.match(skillText, /when it\s+rejects the product as it is, or when it reports what it did not measure/, 'section 6: the two other reasons');
   assert.match(skillText, /show the fix\s+as a test that fails once and then passes, not with another round/, 'section 6: how a check fix is verified');
   assert.match(skillText, /Do not spend rounds hardening the checks\./, 'section 6: the rule against hardening stays');
@@ -228,7 +228,7 @@ test('after the paired runs of one brief: a mode, a counted review, a ceiling an
   assert.match(skillText, /one of two modes, chosen by the operator/, 'the opening: the operator chooses the mode');
   assert.match(skillText, /\*\*One question is about size\*\*, unless the brief settled it/, 'section 2: the size question');
   assert.match(skillText, /never a number or a method you chose yourself/, 'section 4: the agreed list holds no invented number');
-  assert.match(skillText, /two failed repairs to one behaviour mean reconsidering\s+the approach, not a third patch/, 'section 6: the repair rule');
+  assert.match(skillText, /two failed repairs to one behaviour\s+mean reconsidering the approach, not a third patch/, 'section 6: the repair rule');
   assert.match(skillText, /At the ceiling stop safely, which is not stopping\s+finished/, 'section 6: a safe stop');
   assert.doesNotMatch(skillText, /stop there with the build in a\s+releasable state/, 'section 6: the promise nobody could keep is gone');
   assert.match(skillText, /A used-up review count or a reached\s+ceiling never makes\s+a build complete/, 'section 10: a limit is not completion');
@@ -298,6 +298,25 @@ test('after the paired runs of one brief: a mode, a counted review, a ceiling an
   }
   assert.match(template, /^## Clock$/m, 'the run log: the clock readings');
   assert.match(template, /\*\*Waits on the operator\.\*\*/, 'the run log: the waits that come out of active time');
+});
+
+test('after the first small run: a blocker left by a repair does not go to the operator', () => {
+  // That run's one batch of repairs broke a commitment. The count was used up, so the run
+  // asked the operator, who had asked for no question after the design approval and who
+  // chose what the run would have chosen: one more repair and one more confirmation.
+  const limits = read('references/limits.md');
+  const design = read('references/design.md');
+  const briefs = read('references/briefs.md');
+  assert.match(limits, /\*\*The reserve, in small mode\.\*\* The agreement carries one more repair and one more\s+confirmation, for one case only: the confirmation leaves a blocker open/, 'limits.md: what the reserve is for');
+  assert.match(limits, /Use it\s+without asking the operator, who agreed to it with the design/, 'limits.md: no question');
+  assert.match(limits, /brings a check that fails on the build as it stands and passes after\s+it/, 'limits.md: the repair is shown both ways');
+  assert.match(limits, /counts like any request \("3 of 3"\)/, 'limits.md: the reserve is counted');
+  assert.match(limits, /The reserve is not for a finding that does not\s+block, and it sets aside neither "Two failed repairs" nor the ceiling/, 'limits.md: what the reserve does not do');
+  assert.match(limits, /Full mode has none/, 'limits.md: full mode keeps its design\'s number');
+  assert.match(limits, /In small mode the count is used up only when the reserve is\./, 'limits.md: how a run ends reads the count with the reserve');
+  assert.match(limits, /with one more repair and its confirmation held in reserve for a blocker \("The review count"\) \|/, 'limits.md: the small-mode table');
+  assert.match(design, /one more repair and confirmation\s+held for a blocker; every pass counted/, 'design.md: the agreed row carries the reserve, so using it changes nothing agreed');
+  assert.match(briefs, /In small mode the count holds a reserve, one more repair and its confirmation, used\s+without a question and only for a blocker the confirmation leaves open/, 'briefs.md: the reviewer paragraph');
 });
 
 test('plain ASCII plus the section sign, LF line endings', () => {
