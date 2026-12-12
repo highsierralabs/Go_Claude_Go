@@ -47,11 +47,11 @@ compaction, read this file again, then the run log, then `plans/README.md`.
 
 Every run is in one of two modes, chosen by the operator and written in the run log's
 kickoff. **Small** is for a local, reversible, low-consequence deliverable that one
-implementer can build: two plans, one round of review plus one on its fixes (section 6),
-and a ceiling on active time. **Full** is this file as written. `references/limits.md`
-holds the modes, what small mode changes in each section below, the review count, the
-ceiling and how a run ends: read it before the opening questions. The structure below is
-there to keep a long unattended run honest, not to be filled in for its own sake.
+implementer can build: two plans and a ceiling on active time. **Full** is this file as
+written. Either gets one round of review plus one on its fixes (section 6) and a budget
+for its checks. `references/limits.md` holds the modes, what small mode changes below, the
+review count, the check budget, the ceiling and how a run ends: read it before the opening
+questions. The structure is there to keep a run honest, not to be filled in for its own sake.
 
 ## 1. Before the first question
 
@@ -62,8 +62,7 @@ there to keep a long unattended run honest, not to be filled in for its own sake
   operator's answers win over both.
 - **Resume.** If the brief says `resume`, or names a folder that already holds a
   `docs/RUN_LOG.md`, go to section 11.
-- **No brief.** If the brief is empty, ask what to build. That is not one of the opening
-  questions.
+- **No brief.** If the brief is empty, ask what to build. That is not an opening question.
 - **Look before you ask.** Read the operator's instruction files (the `CLAUDE.md` files
   above you, your memory) for what is off limits and how they like to work. Find out what
   the machine has, as far as this brief needs it: runtimes and their versions; a GPU and
@@ -210,8 +209,7 @@ How to do it well:
   claims in both files as observed, from a source, inferred or from memory. The manifest
   and lockfile this produces are `T00`'s files: commit them in the design phase, with
   `scripts/plans-check.mjs`, as `T00: Pin the stack and add the plan tooling`. They are
-  the record of the versions the design was written against. Application code is not
-  written yet.
+  the record of the versions the design was written against. No application code yet.
 - **Prototype the riskiest idea first**, in an ignored scratch folder, before the design
   depends on it. A design that is approved and then turns out not to work is the main
   thing that sends you back to the operator; an hour of proof before the approval is cheap
@@ -301,16 +299,19 @@ several of the bullets below change: `references/limits.md` has the table.
   agent that wrote none of the code, and a pass by an agent that uses the build as a
   stranger would, on the production build. On past builds each of these found real defects
   the authors' own checks had missed. Send findings to the plan that owns the code.
+- **Polish, in full mode, before the review round.** One task, alone, after the stranger's
+  pass, from a list kept since the first picture (`references/plans.md`, "Polish").
 - **How many rounds.** The number is in the agreement, and every pass counts, whatever it
-  is called (`references/limits.md`, "The review count"). A small build gets one round on
-  the product and one on its fixes, with a reserve for a blocker; a full build gets the
-  number its design proposed. After the last round the product does not change. Only a
+  is called (`references/limits.md`, "The review count"). A build gets one round on the
+  product and one on its fixes, with a reserve for a blocker, in either mode; a full
+  design may ask for more. After the last round the product does not change. Only a
   finding that blocks the release has to be fixed, and two failed repairs to one behaviour
   mean reconsidering the approach, not a third patch (the same file). A finding in a
   check, a test or a tool is fixed when a plausible mistake in the product would slip past
   it, when it rejects the product as it is, or when it reports what it did not measure;
   show the fix as a test that fails once and then passes, not with another round.
-  Otherwise write it down as a limit and move on. Do not spend rounds hardening the checks.
+  Otherwise write it down as a limit. Do not spend rounds hardening the checks. Keep them
+  inside their budget of cases, gate time and work (the same file, "The check budget").
 - **Keep review files outside the build folder, not in its scratch:** the requests, the
   reviewer's output, your triage. The run log and the plans hold triage too, so see
   `references/briefs.md` for what each kind of round is given and what to call it.
@@ -382,8 +383,7 @@ to change.** Typically that means:
 - a stack choice on the agreed list has to be replaced (the language, the runtime or
   platform, the main framework or engine, the datastore, a hosted service);
 - the system design changes shape rather than detail: a different module map, data model
-  or central idea, or a breaking change to a frozen contract that rewrites more than one
-  plan.
+  or central idea, or a breaking change to a frozen contract that rewrites two plans.
 
 **And for these, whatever the design says,** because they reach outside the build:
 

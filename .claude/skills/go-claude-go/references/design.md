@@ -89,7 +89,9 @@ evidence tags in use.
    used; it is not a person's report and has no receipt. Do not build a classifier so
    that every requirement has an automated check. When a check grows more intricate than
    the behaviour it checks, change its method before extending it again, and record the
-   limit. A small file is not by that alone low stakes: what a requirement protects
+   limit. The table is written inside the check budget (`limits.md`, "The check budget"):
+   a set number of cases for each commitment and a gate that runs in a set time; what
+   that leaves unshown rests on an inspection, named in its row. A small file is not by that alone low stakes: what a requirement protects
    decides how strong its evidence must be. On the first build with a harness, 207 lines
    of product came with about 7,000 lines of checks, and five of six review rounds found
    nothing in the product.
@@ -142,8 +144,8 @@ evidence tags in use.
 8. **Task decomposition.** A table: task id, plan, owned paths, needs. Then the order,
    as a line such as `T00 -> T01, T02 -> T03 .. T07 (in parallel) -> T08 -> T09`. Say which
    tasks can run at the same time and why that is safe (disjoint folders, frozen
-   contracts). The last tasks are usually integration, a balance or polish pass that owns
-   no paths but may retune numbers anywhere, and release. In small mode the table has two
+   contracts). The last tasks are integration, the polish task, which owns no paths
+   (`plans.md`, "Polish"), and release. In small mode the table has two
    rows, the build plan and the release plan (`plans.md`, "Small builds").
 9. **Decision log.** A table: id (`D-01`), decision, why. Include the alternatives that
    lost. Later entries are dated.
@@ -178,12 +180,14 @@ may change it and records why in the decision log (§9).
 | A6 | The module map and its dependency rules | §3 |
 | A7 | One wrapped world tile; nothing streams | §3 |
 | A8 | Delivery: local commits only, nothing pushed | answers |
-| A9 | Full mode. Review: at most three rounds, every request counted. Ceiling: none named | answers |
+| A9 | Full mode. Review: one round and one confirmation, and one more repair and confirmation held for a blocker; every pass counted. Ceiling: none named | answers |
 ```
 
 In small mode the last row reads, with the figure the local notes or the operator gave:
 "Small mode. Review: one round and one confirmation, and one more repair and confirmation
-held for a blocker; every pass counted. Ceiling: <figure> of active time". The
+held for a blocker; every pass counted. Ceiling: <figure> of active time". A full-mode
+design that proposes more rounds, or other figures for the check budget, says so in this
+row with its reason (`limits.md`, "The review count" and "The check budget"). The
 rows on the module map and the system design usually go: with one build plan there is
 little structure for the operator to fix.
 

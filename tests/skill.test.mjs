@@ -89,7 +89,7 @@ test('review rounds are counted from the product, and review files stay outside 
   // The first live build ran six rounds on a 3 kB file; four of them hardened the checks, and
   // two read the orchestrator's triage of the round before from the build's scratch folder.
   const skillText = read('SKILL.md');
-  assert.match(skillText, /A small build gets one round on\s+the product and one on its fixes, with a reserve for a blocker/, 'section 6: a small build');
+  assert.match(skillText, /A build gets one round on the\s+product and one on its fixes, with a reserve for a blocker, in either mode/, 'section 6: every build');
   assert.doesNotMatch(skillText, /run a round only when product code has\s+changed since the last one/, 'section 6: the clause that let a run add passes is gone');
   assert.match(skillText, /After the last round the product does not change\./, 'section 6: when the rounds end');
   assert.match(skillText, /fixed when a plausible mistake in the product would slip past\s+it/, 'section 6: a finding in a check');
@@ -105,7 +105,7 @@ test('after the first live build: a check is fixed for three reasons, and a roun
   // not by another round. And moving review files out of the build folder is not a boundary.
   const skillText = read('SKILL.md');
   assert.doesNotMatch(skillText, /repeats until a round finds\s+nothing that matters/, 'section 6: no build has a rule without a number');
-  assert.match(skillText, /a full build gets the\s+number its design proposed/, 'section 6: the larger build has a number too');
+  assert.match(skillText, /in either mode; a full\s+design may ask for more/, 'section 6: the larger build has the same number unless its design asks');
   assert.match(skillText, /when it\s+rejects the product as it is, or when it reports what it did not measure/, 'section 6: the two other reasons');
   assert.match(skillText, /show the fix\s+as a test that fails once and then passes, not with another round/, 'section 6: how a check fix is verified');
   assert.match(skillText, /Do not spend rounds hardening the checks\./, 'section 6: the rule against hardening stays');
@@ -307,16 +307,68 @@ test('after the first small run: a blocker left by a repair does not go to the o
   const limits = read('references/limits.md');
   const design = read('references/design.md');
   const briefs = read('references/briefs.md');
-  assert.match(limits, /\*\*The reserve, in small mode\.\*\* The agreement carries one more repair and one more\s+confirmation, for one case only: the confirmation leaves a blocker open/, 'limits.md: what the reserve is for');
+  assert.match(limits, /\*\*The reserve, in both modes\.\*\* The agreement carries one more repair and one more\s+confirmation, for one case only: the confirmation leaves a blocker open/, 'limits.md: what the reserve is for');
   assert.match(limits, /Use it\s+without asking the operator, who agreed to it with the design/, 'limits.md: no question');
   assert.match(limits, /brings a check that fails on the build as it stands and passes after\s+it/, 'limits.md: the repair is shown both ways');
   assert.match(limits, /counts like any request \("3 of 3"\)/, 'limits.md: the reserve is counted');
   assert.match(limits, /The reserve is not for a finding that does not\s+block, and it sets aside neither "Two failed repairs" nor the ceiling/, 'limits.md: what the reserve does not do');
-  assert.match(limits, /Full mode has none/, 'limits.md: full mode keeps its design\'s number');
-  assert.match(limits, /In small mode the count is used up only when the reserve is\./, 'limits.md: how a run ends reads the count with the reserve');
-  assert.match(limits, /with one more repair and its confirmation held in reserve for a blocker \("The review count"\) \|/, 'limits.md: the small-mode table');
+  assert.match(limits, /Full\s+mode was given the same count and the same reserve/, 'limits.md: full mode has the reserve too');
+  assert.match(limits, /one of three things\. The count is used up only when the reserve is\./, 'limits.md: how a run ends reads the count with the reserve');
+  assert.match(limits, /with one more repair and its confirmation held in reserve for a blocker \("The review count"\)\. Full mode has the same count \|/, 'limits.md: the small-mode table');
   assert.match(design, /one more repair and confirmation\s+held for a blocker; every pass counted/, 'design.md: the agreed row carries the reserve, so using it changes nothing agreed');
-  assert.match(briefs, /In small mode the count holds a reserve, one more repair and its confirmation, used\s+without a question and only for a blocker the confirmation leaves open/, 'briefs.md: the reviewer paragraph');
+  assert.match(briefs, /In either mode the count holds a reserve, one more repair and its confirmation, used\s+without a question and only for a blocker the confirmation leaves open/, 'briefs.md: the reviewer paragraph');
+});
+
+test('after a full run of the same brief: full mode has the small count, and checks have a budget', () => {
+  // Three rounds agreed and a fourth asked for took six and a half of eleven and a half hours
+  // and moved a blind score by one point; the browser cases took about five hours and the gate
+  // fourteen minutes a run. The operator: "Full mode should drop to one review round and one
+  // confirmation. The skill should cap check-writing."
+  const skillText = read('SKILL.md');
+  const limits = read('references/limits.md');
+  const design = read('references/design.md');
+  const briefs = read('references/briefs.md');
+  assert.match(skillText, /Either gets one round of review plus one on its fixes \(section 6\) and a budget\s+for its checks/, 'SKILL.md: both modes, said before section 1');
+  assert.match(skillText, /Keep them\s+inside their budget of cases, gate time and work \(the same file, "The check budget"\)/, 'section 6: the budget');
+  assert.match(limits, /one round on the product and one confirmation, with one more repair and its\s+confirmation held in reserve, in both modes/, 'limits.md: one count');
+  assert.doesNotMatch(limits, /three unless it gives a reason/, 'limits.md: the default of three is gone');
+  assert.match(limits, /A full-mode design may propose a larger\s+number only for a reason it states/, 'limits.md: more rounds need a reason the operator approves');
+  assert.match(limits, /^## The check budget$/m, 'limits.md: the section');
+  assert.match(limits, /^\| Cases for one commitment, counted before engines or devices multiply them \| 2 \| 3 \|$/m, 'limits.md: cases');
+  assert.match(limits, /^\| The gate's run time on the build machine, as the gate prints it \| 5 minutes \| 10 minutes \|$/m, 'limits.md: the gate');
+  assert.match(limits, /^\| Planted faults on output paths, the executor's and yours together \| 3 to 5 \| one a path, 12 at most \|$/m, 'limits.md: faults');
+  assert.match(limits, /^\| Time for work whose only output is checks, against the time the product's own work took \| a third \| a half \|$/m, 'limits.md: time');
+  assert.match(limits, /\*\*A repair brings one case\*\*/, 'limits.md: what a repair adds');
+  assert.match(limits, /\*\*A gate over its time is cut back\*\*, not waited for/, 'limits.md: the gate is trimmed');
+  assert.match(limits, /\*\*A check that fails on the unchanged product is a fault in the check\.\*\*/, 'limits.md: a flaky check');
+  assert.match(limits, /It is not a reason to leave a\s+commitment with no check that can fail/, 'limits.md: the budget does not excuse a commitment');
+  assert.match(limits, /not a measurement/, 'limits.md: where the figures come from');
+  assert.match(limits, /^\| 6, checks \| The check budget's small figures \("The check budget"\) \|$/m, 'limits.md: the small-mode table');
+  assert.match(design, /\| A9 \| Full mode\. Review: one round and one confirmation, and one more repair and confirmation held for a blocker; every pass counted\. Ceiling: none named \| answers \|/, 'design.md: the agreed row in full mode');
+  assert.match(design, /The table is written inside the check budget/, 'design.md: the verification table');
+  assert.match(briefs, /A\s+brief for work on checks also carries the check budget/, 'briefs.md: the executor');
+  assert.match(briefs, /in full mode one a path and twelve at most/, 'briefs.md: planted faults');
+});
+
+test('after four runs of one brief: full mode has a polish task with a list, a time and a place', () => {
+  // The operator, comparing the four products: the one whose polish task had 67 minutes alone
+  // "looks and feels more like a finished product"; the one that gave it 20 minutes beside a
+  // repair scored highest with the reviewer. "Let's add the polish step to the full mode."
+  const skillText = read('SKILL.md');
+  const plans = read('references/plans.md');
+  const design = read('references/design.md');
+  const briefs = read('references/briefs.md');
+  assert.match(skillText, /\*\*Polish, in full mode, before the review round\.\*\* One task, alone, after the stranger's\s+pass, from a list kept since the first picture \(\x60references\/plans\.md\x60, "Polish"\)/, 'section 6: the step and where it is described');
+  assert.match(plans, /^## Polish$/m, 'plans.md: the section');
+  assert.match(plans, /\*\*Keep the list from the first picture\.\*\*/, 'plans.md: the list is kept all along');
+  assert.match(plans, /After integration and the stranger's pass, before the review round, with\s+nothing else running/, 'plans.md: when');
+  assert.match(plans, /It changes no commitment, no\s+contract, no formula's meaning and no check's threshold/, 'plans.md: what it may not change');
+  assert.match(plans, /at a desktop size and at a phone size, with stills kept\s+before and after/, 'plans.md: it works from pictures of the production build');
+  assert.match(plans, /About an hour, with a deadline of ninety minutes unless the design names\s+another figure/, 'plans.md: the time');
+  assert.match(plans, /It is not cut to make room for checks or repairs, and it is not run\s+beside other work/, 'plans.md: it is not squeezed');
+  assert.match(plans, /Polish does not add what the design left out\./, 'plans.md: a missing feature is a design matter');
+  assert.match(design, /the polish task, which owns no paths\s+\(\x60plans\.md\x60, "Polish"\)/, 'design.md: the task table');
+  assert.match(briefs, /which\s+state of the product is the weakest, what was hard to read or to find, and what looks\s+unfinished/, 'briefs.md: the stranger feeds the list');
 });
 
 test('plain ASCII plus the section sign, LF line endings', () => {

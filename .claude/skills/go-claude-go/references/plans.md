@@ -26,8 +26,8 @@ task's code. Aim for that, and the rest follows.
 - **Then the parallel middle**: tasks that share only the frozen contracts. If two tasks
   need each other's output, either the seam belongs in the contracts or they are one task.
 - **Then the serial end**: integration (the shipped entry point that wires the parts
-  together), a balance or polish pass that owns no paths and may retune numbers anywhere
-  while nothing else is running, and release. The release task always exists, however
+  together), the polish task, which owns no paths and works anywhere while nothing else
+  is running ("Polish" below), and release. The release task always exists, however
   small: it owns the README, the third-party notices and the release file or package if
   there is one, and is the one plan allowed to be short. It is `done` before the
   closeout: the evidence kept at a release belongs to RUN, not to it.
@@ -52,6 +52,46 @@ the plans: a table of plan, what it delivers and what it needs, then the order a
 line. Status is not repeated there; it lives only in each plan's
 frontmatter. If every plan of one kind shares a working loop (start the dev page, take a
 screenshot, run the task check), state it once in the index rather than in each plan.
+
+## Polish
+
+In full mode the serial end has a polish task, and it is a real one. Of four runs of one
+brief, the build its operator called the most finished had given this task 67 minutes,
+alone, with a list kept since the first module was seen. The build that gave it 20
+minutes beside a repair, with numbers only, scored higher with a reviewer and was still
+called less finished. A reviewer reads code; this task is about what a person meets.
+
+- **Keep the list from the first picture.** The polish plan is written with the others
+  and its list is open from then on. Whatever you see, or an executor reports under
+  Surprises, that looks or feels unfinished goes on it with the still or the steps that
+  show it: a dark or muddy default, a cramped frame, a control that is hard to read or
+  to find, a hitch, a word that misleads. The stranger's pass is asked which state is
+  the weakest, what was hard to read or to find, and what looks unfinished
+  (`briefs.md`); its answers join the list.
+- **When.** After integration and the stranger's pass, before the review round, with
+  nothing else running. The round then reads the product as it will ship, and its one
+  batch of repairs is the only change after it. Polish after a round is a product change
+  and needs a round (`limits.md`, "The review count").
+- **What it may change.** It owns no path but its plan. In any module it may change
+  numbers, colours, lighting, layout, styles, motion, defaults and wording, and how a
+  thing is drawn or laid out where an item needs that. It changes no commitment, no
+  contract, no formula's meaning and no check's threshold. An item that needs one of
+  those comes to you: the owning plan does it, or it is written down as left.
+- **How.** From the production build, as a person meets it: every main state at its
+  first view and deep in use, at a desktop size and at a phone size, with stills kept
+  before and after. The weakest state first; then what a person meets in the first
+  minute (the first view, the controls, the first thing they do); then the rest in the
+  order a person would notice. Each change is a line in Progress: what, where and why.
+- **How long.** About an hour, with a deadline of ninety minutes unless the design names
+  another figure. It is not cut to make room for checks or repairs, and it is not run
+  beside other work.
+- **After it.** Run the gate. A case that fails because the look was changed on purpose
+  is brought up to date by its owner, inside the check budget. Look at the stills taken
+  after it yourself, at both sizes, and say in the closeout which state is still the
+  weakest, what was left and why.
+
+Polish does not add what the design left out. A feature the operator might have wanted
+belongs in the opening questions, where each option says what it would add.
 
 ## The template
 

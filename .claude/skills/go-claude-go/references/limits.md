@@ -3,7 +3,7 @@
 Read this before the opening questions (SKILL.md section 2), and again whenever a review
 comes back, a repair fails or the clock is read. It holds what keeps a run in proportion
 to what it builds: the two modes, the review count, what blocks a release, when to stop
-patching, the ceiling, and the three ways a run ends.
+patching, the check budget, the ceiling, and the three ways a run ends.
 
 It was written after two runs of one brief for a single-file page: this skill in full,
 and a plain session with no skill. A blind review by the same reviewer scored the two
@@ -50,7 +50,8 @@ before code, and reporting only what was run.
 | 6, checking | No per-task check is built: with one plan the gate is the executor's check, and its brief names the gate. The executor runs it as it works. Your own run is the gate, once at each milestone you commit: do not also repeat each check the executor ran because there are two roles. Look at what was built yourself, each time |
 | 6, faults | Three to five planted faults, on the output paths a user would notice first (`briefs.md`, "Breaking it on purpose"); the plan says which paths were left out |
 | 6, stranger | At most one stranger's-eyes pass, before the review round's repairs, so one batch of repairs serves both. It is testing, not a round, and its time is inside the ceiling |
-| 6, review | One round on the product and one confirmation of its repairs, with one more repair and its confirmation held in reserve for a blocker ("The review count") |
+| 6, review | One round on the product and one confirmation of its repairs, with one more repair and its confirmation held in reserve for a blocker ("The review count"). Full mode has the same count |
+| 6, checks | The check budget's small figures ("The check budget") |
 | 6, ceiling | Always set ("The ceiling") |
 | 7, new plans | Work that turns out to need splitting becomes a milestone of `T00-build`, not a new plan. A third plan is a change of mode, and that is the operator's |
 | 10, closeout | How the run ended, what was delivered, what was checked and how, the limits, what is open and what would settle it, the time and the usage |
@@ -63,9 +64,10 @@ exist.
 ## The review count
 
 The number of review rounds is in the agreement the operator approves (`design.md`, "What
-is agreed"): one round on the product and one confirmation in small mode, with one more
-repair and its confirmation held in reserve; in full mode the number the design proposes,
-three unless it gives a reason for another.
+is agreed"): one round on the product and one confirmation, with one more repair and its
+confirmation held in reserve, in both modes. A full-mode design may propose a larger
+number only for a reason it states (something deployed, data migrated, access to
+accounts or systems), and the operator approves that number with the design.
 
 - **Every request counts**, and it is counted when it is sent: a round that looks for
   defects, a round on fixes, and any pass called narrow, follow-up or confirmation. Its
@@ -90,7 +92,7 @@ three unless it gives a reason for another.
   the first round saw it: do not spend one to fill the allowance, and do not skip one
   after a change, however small or whoever asked for it (the reviewer, the stranger's
   pass, you).
-- **The reserve, in small mode.** The agreement carries one more repair and one more
+- **The reserve, in both modes.** The agreement carries one more repair and one more
   confirmation, for one case only: the confirmation leaves a blocker open ("What blocks
   a release"), because a repair was incomplete or broke something beside it. Use it
   without asking the operator, who agreed to it with the design. The repair is confined to
@@ -100,10 +102,14 @@ three unless it gives a reason for another.
   block, and it sets aside neither "Two failed repairs" nor the ceiling: when the repair
   would be a third attempt at one behaviour, or what is left of the ceiling cannot hold
   the repair, its confirmation and the closeout, the run ends as "How a run ends" says. So
-  does a run with a blocker still open after the reserve. Full mode has none: its number
-  is the design's. The reserve was added after the first small run, where one repair of
-  the batch broke a commitment and the only way on was a question to an operator who had
-  asked for none after the design approval.
+  does a run with a blocker still open after the reserve. The reserve was added after the
+  first small run, where one repair of the batch broke a commitment and the only way on
+  was a question to an operator who had asked for none after the design approval. Full
+  mode was given the same count and the same reserve after a full run of that brief with
+  three rounds agreed and a fourth asked for: the rounds took six and a half of its
+  eleven and a half hours, each round after the first found mostly what the repairs
+  before it had broken or left out (ten, nine, then two), and the same blind review
+  scored the build 39 of 50 before its first round and 40 after its last.
 - **After the last round the product does not change.** What that round found and does
   not block is written down as a limit. A product change after it reopens the candidate:
   it needs its checks and a round, from what is left of the count or from the operator.
@@ -139,6 +145,48 @@ Reconsidering means comparing, in writing: a simpler behaviour, going back to th
 version that passed, a stated limit, and stopping. A limit that weakens a commitment is
 the operator's (SKILL.md section 8). Reconsidering grants no extra review round: the more
 intricate answer has to justify itself against what is left of the count and the ceiling.
+
+## The check budget
+
+Checks show the commitments. They are not the product, and they cost what the product
+costs: on the full run named under "The review count" the browser cases took about five
+of eleven and a half hours, the gate grew to 194 browser cases and fourteen minutes a
+run, and its three failures were all faults in the checks. So the checks have a budget.
+It is set when the design's verification table is written and kept like the count.
+
+| | Small | Full |
+|---|---|---|
+| Cases for one commitment, counted before engines or devices multiply them | 2 | 3 |
+| The gate's run time on the build machine, as the gate prints it | 5 minutes | 10 minutes |
+| Planted faults on output paths, the executor's and yours together | 3 to 5 | one a path, 12 at most |
+| Time for work whose only output is checks, against the time the product's own work took | a third | a half |
+
+- **Which cases.** The first shows the commitment in ordinary use and reads what the
+  user meets (`design.md`, section 6). The others are for a limit or a failure the
+  design names. Unit tests of a pure function (a formula, a parser, a codec) are outside
+  the count; they stay fast and inside the gate's time.
+- **A repair brings one case**, the one that fails before it and passes after, and that
+  case may take a commitment past its figure. Nothing else may.
+- **A gate over its time is cut back**, not waited for: cases merged or dropped, a
+  second engine kept for one smoke case a commitment. Say in the plan what was cut.
+- **Give check work a deadline before it starts**, as "The ceiling" says of anything
+  long, in full mode too. Read the clock when the product first passes its gate: the
+  time for cases, faults and the harness contract together, before and after that
+  point, stays inside the figure above. When it is used, stop writing cases.
+- **A check that fails on the unchanged product is a fault in the check.** Its owner
+  narrows it (a margin in place of equality, a wait in place of a race) or removes it,
+  in one change, and narrows the statement that rested on it. It gets no round, no new
+  agent and no further cases. Compare pictures and timings within a margin from the
+  first version: two renders of one state are not equal byte for byte.
+- **What the budget leaves unshown is written down**, not checked anyway: in the
+  design's verification table as resting on an inspection, and in the closeout under
+  what was not verified. The budget chooses among cases. It is not a reason to leave a
+  commitment with no check that can fail.
+
+The figures are a judgment from two runs of one brief (29 cases and a four-minute gate
+on the small one, 194 and fourteen on the full one, two points apart in a blind review of
+the products), not a measurement. A design may propose another figure for a reason it
+states; the operator approves it with the design.
 
 ## The ceiling
 
@@ -193,7 +241,7 @@ in one question that says what going on would cost, for a continuation with a ne
 figure.
 
 **With a blocker still open and the count used up, inside the ceiling,** the run may do
-one of three things. In small mode the count is used up only when the reserve is.
+one of three things. The count is used up only when the reserve is.
 It may go back to an earlier commit that was gated, was seen by a
 round and meets every condition of "complete" by itself, if there is one and the time
 left covers its closeout: that commit is then the build, it is released as complete, and

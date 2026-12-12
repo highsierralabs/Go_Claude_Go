@@ -77,7 +77,9 @@ a task that failed or stopped once, say what the first attempt left in the tree.
 brief also carries the limits the task works inside: the mode, the time left under the
 ceiling and when to stop and report, which numbers are targets it may move and which
 statements are commitments it may not, the gaps the design already names, and the rule
-on two failed repairs (`limits.md`), with any count already run up on a behaviour.
+on two failed repairs (`limits.md`), with any count already run up on a behaviour. A
+brief for work on checks also carries the check budget (`limits.md`): how many cases
+each commitment gets, the gate's run time, the faults to plant and the time to stop at.
 
 **Reviewer.** The reviewer the local notes name, on the model they name, for every round
 (SKILL.md section 6); with no reviewer named, an agent that wrote none of the code. It
@@ -97,7 +99,7 @@ is your call, by the three tests in `limits.md`. The count is a limit and not a 
 blocker still open when the count is used up ends the review loop and no further round is
 sent; the run then does what "How a run ends" allows. Every request gets a row in the
 run log's Reviews table, numbered against the count ("2 of 2"), opened when it is sent.
-In small mode the count holds a reserve, one more repair and its confirmation, used
+In either mode the count holds a reserve, one more repair and its confirmation, used
 without a question and only for a blocker the confirmation leaves open (`limits.md`).
 
 **The reviewer's model, and a reviewer that cannot be had.** The operator chose the named
@@ -140,7 +142,9 @@ an agent started inside the build folder is handed `AGENTS.md` before it has loo
 anything, and is then no stranger. This brief is the exception to "Where" above: it
 points at the copy and at nothing in the build, and carries what `architecture.md`
 section 1 promises as text. Asked to try to do what is promised, and to report what
-confused, broke, looked wrong or was slow, with the steps to see it again, and to say
+confused, broke, looked wrong or was slow, with the steps to see it again; to say which
+state of the product is the weakest, what was hard to read or to find, and what looks
+unfinished, for the polish list (`plans.md`, "Polish"); and to say
 what it saw of how the product was made (source, the design, notes for agents), if
 anything. Enter that in the run log beside its findings. Run it before the first review
 round's repairs are made, so that one batch of repairs serves both; in small mode there
@@ -171,7 +175,10 @@ needs both before its first review round.
   do not leave it unsaid. A second fault on one path is for another way of failing that
   would change a decision, never for a count: this is not a mutation campaign. In small
   mode plant three to five faults in all, on the paths a user would notice first, and
-  say in the plan which paths were left out.
+  say in the plan which paths were left out; in full mode one a path and twelve at most,
+  yours and the executor's together (`limits.md`, "The check budget"). The executor's
+  own showing that each case can fail is inside the budget's time, and is bounded by the
+  budget's count of cases.
 
 Only copies are broken, never the tree or the release file, and a path that stores or
 sends is pointed at a throwaway target first: no real message goes out and no real data
