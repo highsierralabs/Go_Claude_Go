@@ -364,11 +364,26 @@ test('after four runs of one brief: full mode has a polish task with a list, a t
   assert.match(plans, /After integration and the stranger's pass, before the review round, with\s+nothing else running/, 'plans.md: when');
   assert.match(plans, /It changes no commitment, no\s+contract, no formula's meaning and no check's threshold/, 'plans.md: what it may not change');
   assert.match(plans, /at a desktop size and at a phone size, with stills kept\s+before and after/, 'plans.md: it works from pictures of the production build');
-  assert.match(plans, /About an hour, with a deadline of ninety minutes unless the design names\s+another figure/, 'plans.md: the time');
-  assert.match(plans, /It is not cut to make room for checks or repairs, and it is not run\s+beside other work/, 'plans.md: it is not squeezed');
+  assert.match(plans, /About an hour: a floor of 45 minutes of work by the clock and a deadline\s+of ninety, unless the design names other figures/, 'plans.md: the time');
+  assert.match(plans, /It is not cut to make room for\s+checks or repairs, and it is not run beside other work/, 'plans.md: it is not squeezed');
   assert.match(plans, /Polish does not add what the design left out\./, 'plans.md: a missing feature is a design matter');
   assert.match(design, /the polish task, which owns no paths\s+\(\x60plans\.md\x60, "Polish"\)/, 'design.md: the task table');
   assert.match(briefs, /which\s+state of the product is the weakest, what was hard to read or to find, and what looks\s+unfinished/, 'briefs.md: the stranger feeds the list');
+});
+
+test('after a fifth run of one brief: the polish task has a floor, and "left" needs a reason', () => {
+  // The fifth run gave polish an hour and took its report after 22 minutes, with 11 items done
+  // and 13 left. The operator: "Add a floor to the polish."
+  const plans = read('references/plans.md');
+  assert.match(plans, /a floor of 45 minutes of work by the clock/, 'plans.md: the floor, as a figure');
+  assert.match(plans, /The brief gives the floor as\s+well as the deadline/, 'plans.md: the executor is told the floor');
+  assert.match(plans, /does not report before the floor while an item that is its to do is\s+undone/, 'plans.md: no early report with work left');
+  assert.match(plans, /\*\*A report before the floor is a first pass\.\*\*/, 'plans.md: what you do with an early report');
+  assert.match(plans, /send the same executor back with: the\s+items it left that are polish's to do, to be tried another way; the state you now find\s+the weakest/, 'plans.md: what goes back');
+  assert.match(plans, /Go on until the floor is reached or you can name nothing more from the stills/, 'plans.md: when it ends');
+  assert.match(plans, /The floor is not filled with changes for their\s+own sake/, 'plans.md: the floor is not padding');
+  assert.match(plans, /\*\*What "left" means\.\*\* An item stays left for one of three reasons, written beside it/, 'plans.md: left needs a reason');
+  assert.match(plans, /"Looked at, left" with none of these is an item not yet done\./, 'plans.md: a look is not a reason');
 });
 
 test('plain ASCII plus the section sign, LF line endings', () => {

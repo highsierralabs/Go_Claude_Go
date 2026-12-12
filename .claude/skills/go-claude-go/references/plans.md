@@ -82,9 +82,27 @@ called less finished. A reviewer reads code; this task is about what a person me
   before and after. The weakest state first; then what a person meets in the first
   minute (the first view, the controls, the first thing they do); then the rest in the
   order a person would notice. Each change is a line in Progress: what, where and why.
-- **How long.** About an hour, with a deadline of ninety minutes unless the design names
-  another figure. It is not cut to make room for checks or repairs, and it is not run
-  beside other work.
+- **How long.** About an hour: a floor of 45 minutes of work by the clock and a deadline
+  of ninety, unless the design names other figures. It is not cut to make room for
+  checks or repairs, and it is not run beside other work. The brief gives the floor as
+  well as the deadline: the executor reads the clock when it starts and before it
+  reports, and does not report before the floor while an item that is its to do is
+  undone.
+- **A report before the floor is a first pass.** A fifth run of that brief gave this task
+  an hour and had its report after 22 minutes, with 11 items done and 13 left. Look at
+  the stills taken after it, at both sizes, then send the same executor back with: the
+  items it left that are polish's to do, to be tried another way; the state you now find
+  the weakest; and whatever else those stills show. An item it left because another
+  plan's rule is in the way goes to that plan's executor now, while nothing else is
+  running, if the change is small and inside the design, and comes back to the list for
+  a look. Go on until the floor is reached or you can name nothing more from the stills,
+  and write in the run log which it was. The floor is not filled with changes for their
+  own sake: each change is still a line that says what, where and why.
+- **What "left" means.** An item stays left for one of three reasons, written beside it:
+  it would change a commitment, a contract, a formula's meaning or a check's threshold;
+  two tries at it failed, where the rule on two failed repairs stops a third; or it is a
+  matter of taste for the operator, which the closeout puts to them with the still.
+  "Looked at, left" with none of these is an item not yet done.
 - **After it.** Run the gate. A case that fails because the look was changed on purpose
   is brought up to date by its owner, inside the check budget. Look at the stills taken
   after it yourself, at both sizes, and say in the closeout which state is still the
