@@ -117,6 +117,7 @@ None so far.
 | Release checks | each check the design lists outside the gate, by its command, and its result over the release candidate; run again before the tag like the gate |
 | Evidence assessment | with the evidence harness only: the assessment's id and decision. Observe mode: it authorized nothing |
 | Usage at finish | the figure, where it was read and what it covers; a partial figure is called partial |
+| Build cost | the headline figures (elapsed and active time, API responses, output tokens, the metered cost or "not metered") and when they were taken; the tables are in `docs/BUILD.md`, "Build cost". A run that stopped before the release task gives the whole of it here |
 | Tools installed on the machine | |
 
 **Design drift** (`git diff slug-design-1 -- architecture.md`): the approved changes by

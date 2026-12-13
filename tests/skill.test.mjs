@@ -386,6 +386,59 @@ test('after a fifth run of one brief: the polish task has a floor, and "left" ne
   assert.match(plans, /"Looked at, left" with none of these is an item not yet done\./, 'plans.md: a look is not a reason');
 });
 
+test('the README shows the product, the build page holds the record, and both carry the build cost', () => {
+  // The operator had a released build's README rewritten ("The readme reads like a install
+  // page and build log rather than a showcase of the app") and asked that its form be the
+  // template for later builds, with a brief build cost in the README and the breakdown in
+  // the supporting documents, as the End of week challenge builds have.
+  const skillText = read('SKILL.md');
+  const plans = read('references/plans.md');
+  const readme = read('assets/readme-template.md');
+  const page = read('assets/build-doc-template.md');
+  const runLog = read('assets/run-log-template.md');
+  assert.ok(files.includes('scripts/build-cost.mjs'), 'the cost tool is where plans.md says to run it');
+
+  assert.match(skillText, /the \*\*README\*\*, a showcase of the product from \x60assets\/readme-template\.md\x60, and \*\*\x60docs\/BUILD\.md\x60\*\*/, 'section 10: the two documents');
+  assert.match(skillText, /"What was checked, and what was not", the known limits \(\x60references\/plans\.md\x60, "The README and the build page"\)/, 'section 10: where the rules are');
+  assert.match(skillText, /write the build cost into the README and \x60docs\/BUILD\.md\x60 \(\x60references\/plans\.md\x60,\s+"The build cost"\)/, 'section 10, step 2: the orchestrator writes the cost');
+  assert.match(skillText, /the build cost's headline figures with what they cover/, 'section 10: the closing report gives them');
+
+  assert.match(plans, /^## The README and the build page$/m, 'plans.md: the section');
+  assert.match(plans, /^### The build cost$/m, 'plans.md: the cost');
+  assert.match(plans, /The release plan owns \x60README\.md\x60,\s+\x60docs\/BUILD\.md\x60 and \x60docs\/screenshots\/\*\*\x60/, 'plans.md: who owns them');
+  assert.match(plans, /Above "Under the hood" it has no stack, no command, no\s+plan or task id, no agent and no word of how the build was run/, 'plans.md: the README is not the record');
+  assert.match(plans, /Never a link to a site\s+that does not exist yet/, 'plans.md: no dead way in');
+  assert.match(plans, /\*\*Pictures are taken, not described\.\*\* From the release file, by the build's own still\s+tool, after the last change to the product/, 'plans.md: where pictures come from');
+  assert.match(plans, /Nothing of the machine is in a picture: no desktop, no browser\s+frame, no path/, 'plans.md: a picture gives nothing away');
+  assert.match(plans, /\*\*Honesty stays in the README\.\*\*/, 'plans.md: the limits are not moved out of sight');
+  assert.match(plans, /what has not been verified on real hardware,\s+then links to "Known limits" in the build page/, 'plans.md: what stays');
+  assert.match(plans, /\*\*A licence section only for a licence the operator chose\.\*\*/, 'plans.md: no licence is invented');
+  assert.match(plans, /no line states what no check or look\s+showed/, 'plans.md: nothing unverified is claimed');
+  assert.match(plans, /The two "Build cost" sections are the one thing in the\s+release task's paths that you write yourself, at the closeout/, 'plans.md: who writes the cost, and when');
+  assert.match(plans, /run where it is in this\s+skill's folder and not copied into the build/, 'plans.md: the tool stays in the skill');
+  assert.match(plans, /never add the spans up and call the sum the build's time/, 'plans.md: spans are not the build time');
+  assert.match(plans, /\*\*The metered cost is read, never worked out\.\*\*/, 'plans.md: no pricing by hand');
+  assert.match(plans, /With no source write "not metered"\. Do not price the tokens yourself\./, 'plans.md: what to write with no meter');
+  assert.match(plans, /No session id, transcript path, account name or transcript\s+text goes into a tracked file/, 'plans.md: numbers and times only');
+
+  // The README template: a showcase in this order, with the cost short and the record elsewhere.
+  const heads = [...readme.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(heads, ['What it does', 'How to use it', 'Good to know', 'Under the hood', 'Build cost', 'License'], 'readme template: the sections, in order');
+  assert.doesNotMatch(readme, /npm |node /, 'readme template: no commands');
+  assert.match(readme, /\(docs\/BUILD\.md#known-limits\)/, 'readme template: links to the limits');
+  assert.match(readme, /\(docs\/BUILD\.md#build-cost\)/, 'readme template: links to the cost in full');
+  assert.match(readme, /an estimate on a subscription, not a bill; or "not metered"/, 'readme template: what the dollar figure is');
+  assert.equal((/## Build cost\n([\s\S]*?)\n## /.exec(readme)[1].match(/^\| (?!\||-)/gm) ?? []).length, 5, 'readme template: the cost is five rows');
+
+  const pageHeads = [...page.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(pageHeads, ['How it was built', 'What was checked, and what was not', 'Known limits', 'Build cost'], 'build page template: the sections the README links to');
+  for (const part of ['**By stage**', '**By agent**', '**How to read these.**', '**Not verified.**', '**Deliberate faults.**']) assert.ok(page.includes(part), `build page template: ${part}`);
+  assert.match(page, /do not add up to the build's time/, 'build page template: spans overlap');
+  assert.match(page, /an\s+estimate of the work's size, not a bill/, 'build page template: what the dollar figure is');
+
+  assert.match(runLog, /^\| Build cost \| the headline figures/m, 'the run log: the closeout has the row');
+});
+
 test('plain ASCII plus the section sign, LF line endings', () => {
   // The section sign is how the builds cite architecture.md, so the references use it.
   for (const file of files) {

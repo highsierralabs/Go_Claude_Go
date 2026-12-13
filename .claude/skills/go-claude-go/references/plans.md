@@ -28,9 +28,10 @@ task's code. Aim for that, and the rest follows.
 - **Then the serial end**: integration (the shipped entry point that wires the parts
   together), the polish task, which owns no paths and works anywhere while nothing else
   is running ("Polish" below), and release. The release task always exists, however
-  small: it owns the README, the third-party notices and the release file or package if
-  there is one, and is the one plan allowed to be short. It is `done` before the
-  closeout: the evidence kept at a release belongs to RUN, not to it.
+  small: it owns the README, the build page and their pictures ("The README and the build
+  page" below), the third-party notices and the release file or package if there is one,
+  and is the one plan allowed to be short. It is `done` before the closeout: the evidence
+  kept at a release belongs to RUN, not to it.
 - **Size.** Apart from release, a task is worth a plan when it is more than an hour of an
   agent's work and has more than one reasonable approach. A small tool may be three or
   four tasks; a large application ten to fifteen. Two tasks that cannot be checked
@@ -111,6 +112,96 @@ called less finished. A reviewer reads code; this task is about what a person me
 Polish does not add what the design left out. A feature the operator might have wanted
 belongs in the opening questions, where each option says what it would add.
 
+## The README and the build page
+
+The release task writes two documents, and they are not the same document. The README
+shows the product to someone who has never seen it. `docs/BUILD.md` holds how it was
+built, what was checked and what was not, every known limit and what the build cost.
+Left to itself the release task wrote a README that was an install page and a build log,
+and the operator had one rewritten: "The readme reads like a install page and build log
+rather than a showcase of the app." What they kept is the form of the two templates in this skill's
+folder: `assets/readme-template.md` and `assets/build-doc-template.md`. Copy both, and give
+the release task's executor these rules with them. The release plan owns `README.md`,
+`docs/BUILD.md` and `docs/screenshots/**`.
+
+- **Who reads the README.** A visitor who gives it ten seconds: what is this, what does it
+  look like, how do I open it. Above "Under the hood" it has no stack, no command, no
+  plan or task id, no agent and no word of how the build was run.
+- **The way in comes first.** A link to the site where the build has one that is live; with
+  none, the release file's path and the one action that opens it. Never a link to a site
+  that does not exist yet, and no steps for a developer: those are the build page's.
+- **Pictures are taken, not described.** From the release file, by the build's own still
+  tool, after the last change to the product, and each one is looked at before it goes
+  in. A lead still; four to six more that show the range (modes, looks, viewpoints: never
+  six of the same); one of the controls. JPEG, in `docs/screenshots/`, with alt text
+  that says what is shown. Nothing of the machine is in a picture: no desktop, no browser
+  frame, no path. A picture of a state the product cannot reach is a defect.
+- **One moving picture**, where a tool already on the machine can make it (the local notes
+  say): the product in use with its controls hidden, half a minute at most, 10 MB at
+  most. Read back its length, its size and a frame or two. A first take that is too big
+  is cut shorter or smaller, not left out; with no tool, leave it out and say so in the
+  plan. In small mode it is not asked for, and a lead still and two more are enough.
+- **What it does, by what a user gets.** Each bullet opens with a bold phrase. Every
+  number is true of the release file. The gestures and keys under "How to use it" are
+  read from the product's code at the release, not from the design.
+- **What a user would ask before trusting it** gets its own short section: what happens to
+  a microphone's sound or a chosen file, what a shared link holds, what is kept on the
+  device. Say what leaves the page, or that nothing does, only as far as a check showed.
+- **Honesty stays in the README.** "Good to know" names what the product needs, the three
+  or four limits a user meets first, and what has not been verified on real hardware,
+  then links to "Known limits" in the build page. Moving the detail out does not move
+  the limits out of sight.
+- **The build page takes the rest**, under the template's headings: the stack and the
+  commands; "What was checked, and what was not" (the gate, what the checks read, the
+  browsers and the machine, the planted faults, what was looked at and not measured, what
+  was not verified, who reviewed it); every known limit; any reference too long for the
+  README; the build cost.
+- **A licence section only for a licence the operator chose.** With none, one line says
+  that none has been chosen.
+- **Before the task is done:** every link and picture path in both documents resolves from
+  where the file is, every picture was looked at, and no line states what no check or look
+  showed.
+
+### The build cost
+
+What the run took, from Claude Code's own records: a short table in the README and the
+whole of it in the build page. The two "Build cost" sections are the one thing in the
+release task's paths that you write yourself, at the closeout (SKILL.md section 10, step
+2): only you know the session, and the figures are taken as late as they can be. Until
+then each holds the line "Filled in at the closeout." Commit them under the release
+plan's id.
+
+- **Where the figures come from.** `scripts/build-cost.mjs`, run where it is in this
+  skill's folder and not copied into the build:
+  `node <skill folder>/scripts/build-cost.mjs <session transcript .jsonl> [<usage log>] --from <run start> --until <now>`,
+  both times in ISO form and UTC. The session's transcript is under
+  `~/.claude/projects/<project>/`, named by the session id, with the subagents' in
+  `<session id>/subagents/`; the local notes say where the usage log is. It sums the main
+  session and every subagent, counting each API response once, and reads only counts,
+  model ids, times and each subagent's short description. A run that was resumed has a
+  transcript for each session: run it on each and give the sum and the parts.
+- **The times are the run log's**, not the tool's: the start, the active time, the waits on
+  the operator, and the minutes of each stage from the progress lines. The tool's span
+  for a subagent is its first response to its last, and agents that ran side by side
+  overlap: never add the spans up and call the sum the build's time.
+- **The metered cost is read, never worked out.** Take it from the source the local notes
+  name and say what it covers: the main session only, subagents too, or "not
+  established". With no source write "not metered". Do not price the tokens yourself.
+- **In the README, five rows**: the time from the brief to the release and the active part
+  of it; the operator's part (questions answered, the design approved, anything after);
+  the agents (the orchestrating model, the number of subagents and their models, the
+  reviewer and its rounds); the output tokens and API responses; the metered cost, called
+  an estimate on a subscription and not a bill. Then the link to the build page.
+- **In the build page**, as the template has it: the figures and when they were taken,
+  with the release steps still to come then; the minutes by stage; the tool's table by
+  agent, each subagent named by what it did; and "How to read these", which names
+  everything not counted: the reviewer's own usage where it is another service, the
+  machine's work, and whatever else is left out.
+- **Numbers and times only.** No session id, transcript path, account name or transcript
+  text goes into a tracked file.
+- A run that stopped still gets its cost, in the run log's closeout and in the build page
+  if the release task got that far. What finishing would have taken is not estimated.
+
 ## The template
 
 `assets/plan-template.md` in this skill's folder is the skeleton. Copy it for each plan.
@@ -124,7 +215,8 @@ not apply: nothing is cut along the module map, and `T00` is not only the founda
   milestones are the old tasks in order, two or three of them: setup (the stack pinned,
   the gate command, something to look at), the build, the checks and their planted
   faults. One implementer runs it from start to finish.
-- `T01-release` owns the README, the third-party notices, and the release file or
+- `T01-release` owns the README, `docs/BUILD.md` and `docs/screenshots/**` (the same two
+  templates, kept short), the third-party notices, and the release file or
   package where that is a copy or a package apart from what `T00-build` edits (a built
   file copied to `docs/release/`, an archive). A product that ships as the very file the
   implementer edits stays `T00-build`'s: no path has two owners. The plan is short, and

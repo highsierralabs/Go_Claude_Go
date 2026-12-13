@@ -449,8 +449,8 @@ The last plan is the release task. It owns and writes:
 
 - the **release file or package**, where the build ships one that is not itself a file
   the build's plans edit, put in its place before the last gate run, so nothing goes stale;
-- the **README**: what it is, how to run it, how it was built, and a section "What was
-  checked, and what was not";
+- the **README**, a showcase of the product from `assets/readme-template.md`, and **`docs/BUILD.md`**: how it was built,
+  "What was checked, and what was not", the known limits (`references/plans.md`, "The README and the build page");
 - **third-party notices** for anything shipped that is not yours. **No licence file**
   unless the operator chose one: that decision is theirs.
 
@@ -458,10 +458,10 @@ Then you, as orchestrator:
 
 1. **Design drift.** Run `git diff <slug>-design-1 -- architecture.md` and summarise it in
    the run log: approved changes by their `DC` id, and the starting values that moved.
-2. Fill in the run log's closeout and set "Who commits" in the profile to commits on
-   request from here on: the standing request ends with the release. Commit both. With
-   the evidence harness, first do the steps its reference lists under "At the release";
-   its table adds to the closeout and replaces none of it.
+2. Fill in the run log's closeout, write the build cost into the README and `docs/BUILD.md` (`references/plans.md`,
+   "The build cost"), and set "Who commits" in the profile to commits on request from here on: the standing
+   request ends with the release. Commit them. With the evidence harness, first do the steps its reference
+   lists under "At the release"; its table adds to the closeout and replaces none of it.
 3. Run the gate and the release checks over the committed tree, and tag that commit
    `<slug>-v1.0.0`, annotated. A stopped run skips this step and the next.
 4. **Delivery.** With a private remote: `git push --follow-tags`. With local only: no
@@ -479,7 +479,7 @@ End with a report to the operator, short enough to read on a phone:
 - every incident of the run and how it stands;
 - what is unfinished or uncertain, and what you would do next;
 - start and finish times, the active time against the ceiling, the rounds used of the
-  count, the usage figures with what they cover, what was installed;
+  count, the build cost's headline figures with what they cover, what was installed;
 - anything waiting on them: a push, a licence, going public, a line for their workspace
   notes. Propose those; do not do them.
 
