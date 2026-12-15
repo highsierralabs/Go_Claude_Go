@@ -1,7 +1,14 @@
-# Go, Claude, go
+# Go, Claude, go and Go, Codex, go
 
-A Claude Code skill that starts a new software build from a short brief and carries it to
-a finished, verified result without supervision.
+Two versions of a design-first software build skill. Start with a short brief, approve
+the design, then let the agent build, check and review the result.
+
+In Codex, invoke the skill explicitly or resume a build by folder name.
+
+    $go-codex-go a quilt pattern designer that runs in the browser, with a printable cutting list
+    $go-codex-go resume Quilt_Designer
+
+In Claude Code, use the original slash command.
 
     /go-claude-go a quilt pattern designer that runs in the browser, with a printable cutting list
 
@@ -41,6 +48,14 @@ reshaped system design is yours.
 
 ## What is here
 
+The [Codex skill](.agents/skills/go-codex-go/SKILL.md) is self-contained under
+`.agents/skills/go-codex-go/`. It has the same layout as the Claude Code version below,
+plus `agents/openai.yaml` for explicit invocation. The plan checker, optional evidence
+runner, evidence templates and run limits are identical. Tests check both versions.
+The Codex cost tool reads recorded responses from the current session and linked
+threads. Separate CLI reviews have their own sessions. Report omissions and use
+"not metered" when no dollar meter exists.
+
 | Path | What it is |
 |---|---|
 | `.claude/skills/go-claude-go/SKILL.md` | The skill: the run, step by step, and where the line sits between its decisions and yours |
@@ -58,6 +73,26 @@ reshaped system design is yours.
 
 ## Installing it
 
+### Codex
+
+From this repository in PowerShell, link the package into Codex home.
+
+    $base = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+    New-Item -ItemType Directory -Force -Path (Join-Path $base 'skills') | Out-Null
+    New-Item -ItemType Junction -Path (Join-Path $base 'skills/go-codex-go') -Target (Resolve-Path '.agents/skills/go-codex-go').Path
+
+On macOS or Linux, from the repository root, use a symbolic link.
+
+    mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
+    ln -s "$PWD/.agents/skills/go-codex-go" "${CODEX_HOME:-$HOME/.codex}/skills/go-codex-go"
+
+Put machine-specific settings in `go-codex-go.local.md` under Codex home. Start in
+your workspace and type `$go-codex-go` with your brief. Opening questions and approval
+use Codex's question tool or chat. The skill reads `AGENTS.md` directly and leaves the
+one-line compatibility file in new builds.
+
+### Claude Code
+
 Claude Code finds a skill in `~/.claude/skills/<name>/`. Link this repository's copy there
 so that the installed skill and the versioned one are the same files:
 
@@ -67,13 +102,13 @@ so that the installed skill and the versioned one are the same files:
     # macOS, Linux
     ln -s "<this repo>/.claude/skills/go-claude-go" ~/.claude/skills/go-claude-go
 
-The skill needs the governance kit: a local clone of
+Both versions need Node.js (tested on Node 24), Git, sh and the governance kit, a local clone of
 https://github.com/highsierralabs/Git_Governance, or network access to clone one.
 
 ### Local notes
 
-The skill is generic. What is true of one machine and one operator goes in
-`~/.claude/go-claude-go.local.md`, which the skill reads first and which wins over it:
+Use `~/.claude/go-claude-go.local.md` for Claude Code and the separate file above
+for Codex. Each version reads its own local defaults before asking questions.
 
 - where new builds go (the workspace folder);
 - where the governance kit is, and which repository to copy the git identity from;
@@ -110,9 +145,8 @@ shows everything about the design that moved.
 
     node --test                  # the script's behaviour and the skill's consistency
 
-The skill's instructions are the product, so the tests cover only what a machine can
-check: the plan checker, and that the skill's files point at each other correctly. Whether
-the instructions produce a good build is judged by running one.
+The tests exercise both usage readers, plan ownership, the evidence harness and
+consistency across the two packages. Judge build quality by running a build.
 
 ## Where it comes from
 

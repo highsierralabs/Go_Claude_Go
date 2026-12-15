@@ -3,11 +3,14 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test as register } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const skill = join(here, '..', '.claude', 'skills', 'go-claude-go');
+for (const [root, name] of [['.claude', 'go-claude-go'], ['.agents', 'go-codex-go']]) {
+const skill = join(here, '..', root, 'skills', name);
+const codex = name === 'go-codex-go';
+const test = (title, fn) => register(name + ' / ' + title, fn);
 const read = (p) => readFileSync(join(skill, p), 'utf8');
 
 function walk(dir, base = '') {
@@ -23,7 +26,23 @@ function walk(dir, base = '') {
 
 const files = walk(skill);
 
-test('SKILL.md has the frontmatter Claude Code needs, and stays user-invoked', () => {
+if (codex) test('Codex discovery is explicit and the package is self-contained', () => {
+  const text = read('SKILL.md');
+  assert.match(text, /^---\nname: go-codex-go\ndescription: [\s\S]+?\n---\n/);
+  assert.ok(text.split('\n').length < 500);
+  const ui = read('agents/openai.yaml');
+  assert.match(ui, /^policy:\n  allow_implicit_invocation: false$/m);
+  assert.match(ui, /default_prompt: .*\$go-codex-go/);
+  for (const file of files) {
+    assert.doesNotMatch(read(file), /AskUserQuestion|\$ARGUMENTS|~\/\.claude|go-claude-go|disable-model-invocation|user-invocable/, file);
+  }
+  for (const file of ['scripts/plans-check.mjs', 'scripts/gcg-evidence.mjs', 'references/limits.md',
+    'references/evidence-harness.md', 'assets/plan-template.md', 'assets/evidence-contract-template.json',
+    'assets/open-items-template.json']) {
+    assert.equal(read(file), readFileSync(join(here, '..', '.claude', 'skills', 'go-claude-go', file), 'utf8'), file);
+  }
+});
+else test('SKILL.md has the frontmatter Claude Code needs, and stays user-invoked', () => {
   const text = read('SKILL.md');
   const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
   assert.ok(m, 'frontmatter block');
@@ -47,7 +66,7 @@ test('every bundled file SKILL.md and the references point to exists', () => {
 test('every bundled file is pointed to from somewhere', () => {
   const all = files.filter((f) => f.endsWith('.md')).map(read).join('\n');
   for (const file of files) {
-    if (file === 'SKILL.md') continue;
+    if (file === 'SKILL.md' || (codex && file === 'agents/openai.yaml')) continue;
     assert.ok(all.includes(file), `${file} is bundled but nothing mentions it`);
   }
 });
@@ -282,7 +301,7 @@ test('after the paired runs of one brief: a mode, a counted review, a ceiling an
 
   assert.doesNotMatch(briefs, /a second round on changed code has found as much as the first/, 'briefs.md: the invitation to loop is gone');
   assert.match(briefs, /Ask it two things and no more/, 'briefs.md: what a confirmation is asked');
-  assert.match(briefs, /have a Claude agent\s+that wrote none of the code review in its\s+place/, 'briefs.md: the stand-in rule moved here from SKILL.md');
+  assert.match(briefs, codex ? /have a fresh, permitted agent\s+that wrote none of the code review in its\s+place/ : /have a Claude agent\s+that wrote none of the code review in its\s+place/, 'briefs.md: the stand-in rule moved here from SKILL.md');
   assert.match(plansText, /two\s+failed repairs to the same behaviour/, 'plans.md: the rule copied into AGENTS.md stops an executor too');
   assert.match(plansText, /no path has two owners/, 'plans.md: a one-file product has one owner');
   assert.match(briefs, /plant three to five faults in all/, 'briefs.md: faults in small mode');
@@ -427,14 +446,14 @@ test('the README shows the product, the build page holds the record, and both ca
   assert.doesNotMatch(readme, /npm |node /, 'readme template: no commands');
   assert.match(readme, /\(docs\/BUILD\.md#known-limits\)/, 'readme template: links to the limits');
   assert.match(readme, /\(docs\/BUILD\.md#build-cost\)/, 'readme template: links to the cost in full');
-  assert.match(readme, /an estimate on a subscription, not a bill; or "not metered"/, 'readme template: what the dollar figure is');
+  assert.match(readme, codex ? /"not metered" unless a run-specific money meter exists/ : /an estimate on a subscription, not a bill; or "not metered"/, 'readme template: what the dollar figure is');
   assert.equal((/## Build cost\n([\s\S]*?)\n## /.exec(readme)[1].match(/^\| (?!\||-)/gm) ?? []).length, 5, 'readme template: the cost is five rows');
 
   const pageHeads = [...page.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
   assert.deepEqual(pageHeads, ['How it was built', 'What was checked, and what was not', 'Known limits', 'Build cost'], 'build page template: the sections the README links to');
   for (const part of ['**By stage**', '**By agent**', '**How to read these.**', '**Not verified.**', '**Deliberate faults.**']) assert.ok(page.includes(part), `build page template: ${part}`);
   assert.match(page, /do not add up to the build's time/, 'build page template: spans overlap');
-  assert.match(page, /an\s+estimate of the work's size, not a bill/, 'build page template: what the dollar figure is');
+  assert.match(page, codex ? /what a separate money meter covers/ : /an\s+estimate of the work's size, not a bill/, 'build page template: what the dollar figure is');
 
   assert.match(runLog, /^\| Build cost \| the headline figures/m, 'the run log: the closeout has the row');
 });
@@ -458,3 +477,4 @@ test('nothing names a home folder, a drive or a private address', () => {
     for (const re of patterns) assert.doesNotMatch(text, re, `${file} matches ${re}`);
   }
 });
+}

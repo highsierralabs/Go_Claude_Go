@@ -1,0 +1,40 @@
+{
+  "schema": "gcg-contract/1",
+  "requirements": { "source": "architecture.md" },
+  "inputs": {
+    "code": { "include": ["src/**", "scripts/**", "tests/**", "package.json", "package-lock.json"], "exclude": ["scripts/gcg-evidence.mjs"] }
+  },
+  "checks": {
+    "gate": {
+      "adapter": "process",
+      "run": ["node", "scripts/gate.mjs"],
+      "timeout_s": 900,
+      "inputs": ["code"],
+      "subject": "source"
+    },
+    "release-file": {
+      "adapter": "artifact",
+      "subject": "artifact",
+      "artifact": "docs/release/app.html",
+      "policy": { "same_as": "dist/app.html" }
+    }
+  },
+  "obligations": {
+    "gate-green": {
+      "requirement": null,
+      "owner": "orchestrator",
+      "evidence": "check",
+      "check": "gate",
+      "subject": "source"
+    },
+    "release-file-is-the-build": {
+      "requirement": "R1",
+      "owner": "operator",
+      "evidence": "check",
+      "check": "release-file",
+      "subject": "artifact",
+      "artifact": "docs/release/app.html"
+    }
+  },
+  "boundaries": { "release": { "requires": ["gate-green", "release-file-is-the-build"] } }
+}

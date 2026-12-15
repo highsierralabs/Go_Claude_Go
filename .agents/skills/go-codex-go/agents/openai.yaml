@@ -1,0 +1,6 @@
+interface:
+  display_name: "Go, Codex, Go"
+  short_description: "Plan, approve, build, verify, and resume software projects"
+  default_prompt: "Use $go-codex-go to start a new software build from my brief."
+policy:
+  allow_implicit_invocation: false
