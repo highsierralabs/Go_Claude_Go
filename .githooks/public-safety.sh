@@ -1,11 +1,15 @@
 #!/bin/sh
-# git-governance kit 1.0: public-safety scan (baseline rule 12).
+# git-governance kit 1.1: public-safety scan (baseline rule 12).
 # USAGE:  public-safety.sh [<rev>]      default HEAD
-# OUTPUT: one line per finding, "public-safety: <path>:<line> <what>". The matched
-#         text is never printed. Exit 0 when clean, 1 on any finding.
-# Scans the tracked text files of <rev>. This machine's own name and account name are
-# read at run time and never stored. Lines matching a pattern in safety-allow (one
-# extended regular expression per line, tested against "path:line:text") are skipped.
+# OUTPUT: one line per finding, "public-safety: <path>:<line> <what>" in a text file and
+#         "public-safety: <path>:binary <what>" in a binary one. The matched text is
+#         never printed. Exit 0 when clean, 1 on any finding.
+# Scans every tracked file of <rev>: text files line by line, and binary files (pictures,
+# video, .blend and the like, whose metadata and saved state can hold paths) read as
+# bytes. This machine's own name and account name are read at run time and never
+# stored. A finding is skipped when a pattern in safety-allow (one extended regular
+# expression per line) matches "path:line:text" for a text file, or "path:binary:" for
+# a binary file.
 # Validates only; never stages or writes.
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -24,11 +28,19 @@ scan() { # scan <what> <git-grep-options...>
   what=$1
   shift
   hits=$(git grep -I -n "$@" "$rev" -- . 2>/dev/null | sed 's/^[^:]*://')
+  # git grep -I skips binary files. Read every file as text (-a), list the files that
+  # match, and keep those the text pass did not list: the binary ones.
+  bins=$( { git grep -a -l "$@" "$rev" -- . 2>/dev/null; git grep -I -l "$@" "$rev" -- . 2>/dev/null; } \
+    | sed 's/^[^:]*://' | sort | uniq -u | sed 's/$/:binary:/')
+  if [ -n "$bins" ]; then
+    if [ -n "$hits" ]; then hits=$(printf '%s\n%s' "$hits" "$bins"); else hits=$bins; fi
+  fi
   if [ -n "$hits" ] && [ -n "$allow" ] && [ -s "$allow" ]; then
     hits=$(printf '%s\n' "$hits" | grep -v -E -f "$allow")
   fi
   if [ -n "$hits" ]; then
-    printf '%s\n' "$hits" | sed -n 's/^\([^:]*:[0-9]*\):.*/\1/p' | sed "s|^|public-safety: |; s|\$| $what|"
+    printf '%s\n' "$hits" | sed -n -e 's/^\([^:]*:[0-9][0-9]*\):.*/\1/p' -e 's/^\([^:]*:binary\):$/\1/p' \
+      | sed "s|^|public-safety: |; s|\$| $what|"
     found=1
   fi
 }

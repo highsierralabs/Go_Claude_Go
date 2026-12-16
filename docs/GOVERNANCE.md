@@ -15,8 +15,8 @@ it leaves open and anything this repository adds.
 | Tag scheme | `go-claude-go-vX.Y.Z`, annotated |
 | Line endings | LF-normalized (`* text=auto eol=lf`) |
 | Gate command | `node --test` |
-| Who pushes, and when | Only when the owner asks. `origin` is a private GitHub repository, https://github.com/highsierralabs/Go_Claude_Go |
-| A push publishes | No: the remote is private. If it is made public, this becomes yes and `publishes=true` goes in `.githooks/governance.conf` |
+| Who pushes, and when | Only when the owner asks. `origin` is https://github.com/highsierralabs/Go_Claude_Go, public under the MIT licence since 2026-12-16 (private before) |
+| A push publishes | Yes, since 2026-12-16: `publishes=true` in `.githooks/governance.conf`, and the hooks are kit 1.1, whose scan reads binary files (the README's pictures) too |
 | Gate-then-amend | Off |
 | Parallel work | Shared tree |
 

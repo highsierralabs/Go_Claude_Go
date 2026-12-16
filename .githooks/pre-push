@@ -1,5 +1,5 @@
 #!/bin/sh
-# git-governance kit 1.0: pre-push hook (baseline rules 8, 9 and 12).
+# git-governance kit 1.1: pre-push hook (baseline rules 8, 9 and 12).
 # Refuses a non-fast-forward, a ref deletion, a moved tag and a lightweight tag.
 # Where governance.conf says publishes=true, scans the pushed tree first.
 # Validates only; never stages, writes or commits.

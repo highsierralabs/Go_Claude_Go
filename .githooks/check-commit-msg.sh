@@ -1,5 +1,5 @@
 #!/bin/sh
-# git-governance kit 1.0: commit message check (baseline rules 6 and 7).
+# git-governance kit 1.1: commit message check (baseline rules 6 and 7).
 # USAGE:  check-commit-msg.sh <message-file>
 #         check-commit-msg.sh --range <rev-range>    audit commits already made
 # OUTPUT: exit 0 when valid; exit 1 with one ASCII line per finding.
