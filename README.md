@@ -46,6 +46,18 @@ to change. A failing test, a library that misbehaves or a choice between two rea
 approaches is its to settle and record. A dropped requirement, a different framework or a
 reshaped system design is yours.
 
+## Built with it
+
+Two of the builds `/go-claude-go` has run in Claude Code, one in each mode:
+
+| [Polyhedra Viewer](https://github.com/highsierralabs/Polyhedra_viewer) | [Cyberpunk Market](https://github.com/highsierralabs/Cyberpunk_market) |
+|---|---|
+| [![The great stellated dodecahedron as an infinity-mirror LED lamp in the dark studio](docs/examples/polyhedra-viewer.jpg)](https://highsierralabs.github.io/Polyhedra_viewer/) | [![A rainy cyberpunk night market in an alley, lit by neon signs](docs/examples/cyberpunk-market.jpg)](https://github.com/highsierralabs/Cyberpunk_market) |
+| Thirteen polyhedra as infinity-mirror LED lamps in one HTML file, every reflection traced per pixel in WebGL2. Small mode: one implementer, 74 minutes of active time. **[Try it in your browser](https://highsierralabs.github.io/Polyhedra_viewer/)** | A rainy night food market in an alley, generated in Blender 5.2 by Python: 135 people, neon, holograms, fog and rain, ten 4K stills and an 81-second film. Full mode: 21 subagents, 16 h 49 min of active time, 8 h 7 min of it rendering the film |
+
+Each repository's README shows the product, and its `docs/RUN_LOG.md` is the record of the
+run: the brief, the questions and answers, the approvals, and every decision and limit.
+
 ## What is here
 
 The [Codex skill](.agents/skills/go-codex-go/SKILL.md) is self-contained under
@@ -70,6 +82,7 @@ threads. Separate CLI reviews have their own sessions. Report omissions and use
 | `.claude/skills/go-claude-go/scripts/gcg-evidence.mjs` | The harness's runner, copied into a build that uses it: a receipt for each registered check that ran, and an assessment of whether that evidence still applies. Observe mode only: it blocks nothing |
 | `tests/` | Tests for the script and for the skill's own consistency |
 | `docs/GOVERNANCE.md` | This repository's git governance profile |
+| `docs/examples/` | The two pictures under "Built with it" |
 
 ## Installing it
 
@@ -158,3 +171,7 @@ The plan format follows OpenAI's
 ownership fields in the manner of GitHub's
 [spec-kit](https://github.com/github/spec-kit/blob/main/spec-driven.md). The git rules are
 the [git governance baseline](https://github.com/highsierralabs/Git_Governance).
+
+## Licence
+
+[MIT](LICENSE).
