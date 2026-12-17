@@ -104,6 +104,19 @@ your workspace and type `$go-codex-go` with your brief. Opening questions and ap
 use Codex's question tool or chat. The skill reads `AGENTS.md` directly and leaves the
 one-line compatibility file in new builds.
 
+### Claude reviews for Codex builds
+
+Codex runs the [direct reviewer](.agents/skills/go-codex-go/references/claude-review.md)
+through a signed-in Claude Code CLI. No plugin is needed. The probe resolves Opus
+before design approval. To check it yourself, run the command below from this repository.
+
+    node .agents/skills/go-codex-go/scripts/claude-review.mjs probe
+
+Each review uses a fresh Claude process with read tools in a separate directory.
+The review request and selected code go to Anthropic. Claude usage is separate from
+Codex usage. Keep review files outside the build and specify any model pin or data
+restrictions in the Codex local notes. The automated tests use simulated CLI responses.
+
 ### Claude Code
 
 Claude Code finds a skill in `~/.claude/skills/<name>/`. Link this repository's copy there

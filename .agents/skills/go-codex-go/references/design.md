@@ -196,6 +196,9 @@ Guidance for choosing the rows:
 - **Always include the mode, the review count and the ceiling** (`limits.md`). They are
   how much of the operator's time and money the run may spend, so they are theirs to set
   and theirs to raise.
+- For direct Claude Code reviews, add a row naming Anthropic, the exact Opus model
+  verified at kickoff, and the selected project material in the review packets.
+  This applies in both modes. A switch of reviewer needs operator approval.
 - **No row holds a number the operator did not ask for.** A requirement is on the list
   by its wording in §1; the tolerance, the budget and the method that serve it are
   targets (section 1 above) and stay off it. A row that quotes one turns a tuning into a

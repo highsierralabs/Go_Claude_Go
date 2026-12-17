@@ -56,10 +56,10 @@ questions. The structure is there to keep a run honest, not to be filled in for 
   can run out before the build ends, follow their guidance. With no instruction, say
   so before the first question, since a main session that hits its limit stops the whole
   run until the operator returns.
-- **The reviewer.** If the local notes name who reviews the build (a tool and a model),
-  prove now that it runs: one trivial request, and read back which model answered. If it
-  cannot run, or answers as a different model, tell the operator before the first
-  question, while they are still here to fix it.
+- **The reviewer.** Default to Claude Opus via the direct Claude Code CLI. Follow
+  `references/claude-review.md` for the probe, model pin and data boundaries. If the
+  operator or local notes select another reviewer, probe that tool and verify the
+  reported model instead. Report failure or mismatch before the first question.
 
 ## 2. Opening questions
 
@@ -306,8 +306,9 @@ several of the bullets below change: `references/limits.md` has the table.
 - **Keep review files outside the build folder, not in its scratch:** the requests, the
   reviewer's output, your triage. The run log and the plans hold triage too, so see
   `references/briefs.md` for what each kind of round is given and what to call it.
-- **Review rounds go to the reviewer the local notes name, every round**, the rounds on
-  fixes included. A self-review cannot stand in for it. For each
+- **Use the agreed reviewer for every round**, including confirmations and the reserve.
+  For Claude Code, use `scripts/claude-review.mjs` as in `references/claude-review.md`.
+  A self-review cannot stand in for it. For each
   round, read which model actually ran from the tool's own output, not from what you
   asked for, and enter the round in the run log's "Reviews" table. A round on the wrong
   model, or a reviewer that cannot be had: `references/briefs.md`, "Reviewer".

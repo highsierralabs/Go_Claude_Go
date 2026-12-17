@@ -81,8 +81,9 @@ on two failed repairs (`limits.md`), with any count already run up on a behaviou
 brief for work on checks also carries the check budget (`limits.md`): how many cases
 each commitment gets, the gate's run time, the faults to plant and the time to stop at.
 
-**Reviewer.** The reviewer the local notes name, on the model they name, for every round
-(SKILL.md section 6); with no reviewer named, an agent that wrote none of the code. It
+**Reviewer.** Use the agreed reviewer for every round (SKILL.md section 6).
+The default is Claude Opus via `references/claude-review.md`. Unlike an executor, the
+reviewer receives only the review request and the selected packet. It
 gets the design, the contracts and the range to review (a commit range or a list of
 paths), and is asked for defects with evidence: wrong behaviour, a requirement not met, a
 contract broken, a check that cannot fail. Not style. It reads and reports; it changes
@@ -103,18 +104,18 @@ In either mode the count holds a reserve, one more repair and its confirmation, 
 without a question and only for a blocker the confirmation leaves open (`limits.md`).
 
 **The reviewer's model, and a reviewer that cannot be had.** Independence requires a
-fresh reviewer that did none of the work. The named model may match the session model.
-Check the actual tool output. An unverified model cannot satisfy a named-model requirement. A request answered by the wrong model is
+fresh reviewer that did none of the work. Verify the model in the actual tool output.
+For the default Opus workflow, an unavailable reviewer requires an approved change
+before substitution. A request answered by the wrong model is
 an incident: its findings are thrown away, and it is sent again once without using up
 the count. If the reviewer cannot be had (signed out, its own limit reached, the wrong
 model twice), wait and try again while other work continues, inside the ceiling: a
 request that came back as an error with no findings ran no review, and goes again under
 the same number (`limits.md`, "The review count", has both rules, and nothing else is
-repeated for free). If it still cannot be had, record an incident, have a fresh, permitted agent
-that wrote none of the code review in its place so that the build is not released
-unreviewed, and say so in the first lines of the closeout. That substitution is the
-standing rule and needs no question, unless the operator put the reviewer by name on the
-agreed list or no independent agent can run, when it is a design change (SKILL.md section 8). The stand-in's round takes
+repeated for free). If it still cannot be had, record an incident. Only where the
+agreement permits substitution, have a fresh, permitted agent
+that wrote none of the code review in its place. Otherwise follow SKILL.md section 8.
+Disclose any substitution in the first lines of the closeout. The stand-in's round takes
 the number the failed request had; it adds none to the count.
 
 There are two kinds of round, and they are given different things. A round that looks
