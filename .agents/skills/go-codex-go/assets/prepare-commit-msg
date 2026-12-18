@@ -1,0 +1,9 @@
+#!/bin/sh
+# Plan ownership: a commit holds only the paths of the owner its subject names
+# ("T05: ", "T05 M2: " or "RUN: "). Validates only; never stages or writes.
+# It stands beside the governance kit's commit-msg hook and is not part of the kit.
+# $1 is the message file, $2 where the message came from.
+case "$2" in merge|squash) exit 0 ;; esac
+[ -f scripts/plans-check.mjs ] || exit 0
+command -v node >/dev/null 2>&1 || exit 0
+node scripts/plans-check.mjs --commit "$1" >&2

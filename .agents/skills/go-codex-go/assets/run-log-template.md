@@ -5,6 +5,11 @@ and what went wrong along the way. Written only by the orchestrating agent, at t
 each thing happens. Times are read from the clock when the thing happens, never
 estimated ahead: a time is written after its event, from the clock or from the event's own
 record (a file's time, a commit's), and a row for something still to come stays empty.
+The Clock lines are written by `node scripts/run-clock.mjs`, which reads the clock
+itself; a time anywhere else in this file is copied from a command's output in the same
+step (the clock, which `node scripts/run-clock.mjs --now` prints once the script is in
+the build; a file's time; a commit's), never typed from memory. Say the time zone in the
+Started row and keep to it: the script writes local time, or UTC when that row says UTC.
 The design is in [architecture.md](../architecture.md); the work is in
 [plans/](../plans/README.md).
 
@@ -47,7 +52,9 @@ Changes the operator asked for before approving, if any.
 One line at each unit boundary (a milestone, a round sent or returned, a batch of
 repairs), from the clock: the time, the active minutes used so far, the usage figure if
 readable. Active time is the clock since the start less the time the whole run stood
-idle in the waits below.
+idle in the waits below. Do not type these lines: run
+`node scripts/run-clock.mjs "<what was reached>" --idle <idle minutes so far> --usage "<figure>"`,
+which reads the clock, works out the minutes from the Started row and adds the line here.
 
 - HH:MM, what was reached, NN active minutes, usage
 
@@ -80,6 +87,37 @@ whatever it was called, and so does a stranger's-eyes pass, marked as testing.
 | Round | When | What was reviewed | Reviewer | Model as reported | Findings | Confirmed | Fixed in |
 |---|---|---|---|---|---|---|---|
 
+Also entered here, each as its own row: a lesser repair taken back after the
+confirmation, and a tuning the operator asked for at their checkpoint, both marked "after
+the last round, seen by no round"; and the stranger's sessions run again on the repaired
+build, marked as testing.
+
+## Planted faults
+
+Your own pass before the review round, a fault for each output path, when the checks
+belong to more than one plan; when one plan owns them, its table is there and this
+section says where.
+
+| # | Commitment and path | Fault | What happened | Leaves unshown |
+|---|---|---|---|---|
+
+## Operator checks
+
+A try of the product by the operator that the design names: a checkpoint before the
+release, a report from their phone. One entry for each handover: what was handed over
+(the file, its size and hash, the commit), the question word for word, the answer word
+for word with the time, and what the answer does not say.
+
+None agreed.
+
+## Reconsidered
+
+One entry each time two repairs to one behaviour have failed: the behaviour, the two
+repairs and how each failed, then the comparison in writing (a simpler behaviour, the
+last version that passed, a stated limit, stopping) and what was chosen.
+
+None so far.
+
 ## Decisions made for the operator
 
 Calls that did not touch what was agreed but that the operator might still have wanted a
@@ -92,7 +130,8 @@ say in. One line each, with where the reasoning is.
 
 Things that went wrong with the run itself, not with the build: a model limit, a hook that
 misfired, work lost or redone, a process left running, a check that failed through no
-fault of the change. Added when they happen.
+fault of the change. Added when they happen. A row a later run should learn from is
+repeated in a line under "For the next run" in the closeout.
 
 | Id | When | What happened | What it cost | How it stands |
 |---|---|---|---|---|
@@ -111,9 +150,10 @@ None so far.
 | How the run ended | complete; complete with limits the operator approved (their DC ids); or stopped (blocked, or at the ceiling), with each commitment not met and the last commit that passed the gate, or "no commit has passed the gate" |
 | Closeout written | YYYY-MM-DD HH:MM, from the clock as this row is written. The release comes after this commit, so no finish time is written here: the tag and the push carry their own, and the closing report gives the finish as read then |
 | Active time | minutes used against the ceiling, and the idle waits on the operator taken out |
-| Review | rounds used of the count; findings counted once: there from the start, regressions of a repair, repairs that were incomplete, faults in checks |
+| Review | rounds used of the count; findings counted once: there from the start, regressions of a repair, repairs that were incomplete, faults in checks; how many findings were in the batch of repairs and how many were written down unrepaired; any repair taken back |
+| Marked unmet, released as limits | each finding the reviewer marked as leaving a commitment unmet that is released unrepaired: the reviewer's steps in a line, and why it was judged not to block. Or "none". The closing report gives these in its first lines |
 | Release tag | `slug-v1.0.0`, or none for a run that stopped |
-| Gate | the command and its result over the release candidate: the commit this closeout follows, with the product and the release file in place. It runs again over the closeout commit before the tag, and the closing report gives that result. For a run that stopped: the last gate result and its commit, or "no gate has passed"; there is no candidate, no further run and no tag |
+| Gate | the command and its result over the release candidate: the commit this closeout follows, with the product and the release file in place. It runs again over the closeout commit before the tag; the tag's message carries that result and the closing report gives it. For a run that stopped: the last gate result and its commit, or "no gate has passed"; there is no candidate, no further run and no tag |
 | Release checks | each check the design lists outside the gate, by its command, and its result over the release candidate; run again before the tag like the gate |
 | Evidence assessment | with the evidence harness only: the assessment's id and decision. Observe mode: it authorized nothing |
 | Usage at finish | the figure, where it was read and what it covers; a partial figure is called partial |
@@ -130,3 +170,16 @@ their DC id, and the starting values that moved.
 **Unfinished or uncertain.** Each with what would settle it.
 
 **Waiting on the operator.**
+
+**For the next run.** What a later run should do differently, one line each, marked
+"machine" or "run", with the incident or decision it comes from; appended to the lessons
+file the local notes name. Or "nothing new".
+
+## After the release
+
+The run ended with the tag. One entry for each version or piece of work the operator
+asked for afterwards: their words and the time, the plan that owns it, what changed, what
+was verified and how, what was not, "reviewed by" or "seen by no round", the tag. The
+closeout above is left as it was written.
+
+Nothing yet.

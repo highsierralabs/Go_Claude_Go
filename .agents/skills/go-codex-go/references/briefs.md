@@ -30,6 +30,30 @@ Whatever the role, the brief says:
   a throwaway profile folder in the build's ignored scratch space, never the operator's
   own profile. Nothing is installed machine-wide or changed outside the build folder
   without your say; an agent that needs a tool reports it.
+- **Off limits, word for word.** A subagent sees neither the local notes nor the
+  operator's instruction files. Copy into the brief what they put off limits that the
+  task could reach: other projects' folders, an interpreter or a tool kept for another
+  project, the operator's own files and devices, services that are not to be started or
+  stopped. On a device or an account that is the operator's, an agent looks only at what
+  the task itself put there: one that searched a phone's storage for a stray test file
+  listed the operator's own file names into its context. On one build a research agent
+  used an interpreter the local notes reserve for another project, because the brief had
+  not named it.
+- **Scripts are files.** Anything longer than one plain command is written to a file in
+  the task's scratch folder with the file tool and then run: no heredoc, no inline
+  program on the command line (`-e`, `-c`), no command that reads standard input. A shell
+  can change what is pasted through it (backslashes halved, quotes broken, text in
+  backticks run as a command), and a command waiting on standard input hangs until
+  someone stops it. Say it as a rule and not as a warning: on five builds a warning in
+  `AGENTS.md` and in every brief did not stop it. A file that a sibling's check may be
+  reading is replaced whole, in one step, not edited in two.
+- **Paths are absolute where a tool has a working folder of its own.** A program the
+  task starts (a renderer, an emulator, a browser) may resolve a relative output path
+  against its own folder or the root of the drive, not the build folder: twice, renders
+  landed at the drive's root, where the agent was then refused their removal. Scripts
+  take the build folder as an argument and join their output paths to it. A check that
+  runs for more than a moment reads a frozen copy of the build's output, not a file
+  another agent may be rebuilding.
 - **A private string is never written down.** When a task is to check that a name, a path
   or an address is absent (the account name, this machine's name, a home folder), the
   brief describes it in those words and asks for the file and line of a hit, never the
@@ -50,6 +74,14 @@ Whatever the role, the brief says:
 Before the brief, the model: SKILL.md section 6, "Which model does the work", and the
 local notes say which models a subagent may run on. If the session model is restricted, use only an
 authorized override. If unavailable, use the fallback in section 6.
+
+And the kind of agent. A planner or an executor is started as a worker that can write
+files. A read-only one made for planning or for searching returns its work as text, and
+you then write it out yourself: on one build five planners were started so, and a
+400-line plan was written out again by hand. An agent asked only to find out or to
+measure returns its findings in its report and is asked for no report file: the runtime
+may refuse one, and the report is where you read it anyway. Name files in a brief only
+for plans and for code.
 
 State the goal and what done looks like, and point at files rather than retyping them.
 Give the reasons behind constraints: an agent that knows why a rule exists applies it to
@@ -73,7 +105,11 @@ files it is writing. Writes no code.
 authority for scope; names the per-task check; and asks for the plan to be kept current
 (Progress, Surprises, Decision log) as the work goes, with `status: done` set only when
 the acceptance list has passed and the evidence is in the plan. One executor per plan. For
-a task that failed or stopped once, say what the first attempt left in the tree. The
+a task that failed or stopped once, say what the first attempt left in the tree. A
+brief for repairs says which findings are in the batch and which are written down
+unrepaired, asks for each repair's line in the plan to name what else uses what it
+changed, and says that a fix which turns out to need a shared path changed is reported,
+not made (`limits.md`, "The review count"). The
 brief also carries the limits the task works inside: the mode, the time left under the
 ceiling and when to stop and report, which numbers are targets it may move and which
 statements are commitments it may not, the gaps the design already names, and the rule
@@ -149,7 +185,11 @@ unfinished, for the polish list (`plans.md`, "Polish"); and to say
 what it saw of how the product was made (source, the design, notes for agents), if
 anything. Enter that in the run log beside its findings. Run it before the first review
 round's repairs are made, so that one batch of repairs serves both; in small mode there
-is at most one such pass. Where the reviewer cannot drive the product itself, say so in
+is at most one such pass. Ask it to leave its sessions behind as scripts in its own
+folder: each one a file that drives the product through the same steps with real events
+and prints what it saw. They are run again on the repaired build before the
+confirmation goes out (`limits.md`, "The review count"), which is the only time a
+repair is tried in use and not only read. Where the reviewer cannot drive the product itself, say so in
 the run log: reading a log of someone else's session is not a hands-on test.
 
 ## Breaking it on purpose
@@ -185,7 +225,8 @@ Only copies are broken, never the tree or the release file, and a path that stor
 sends is pointed at a throwaway target first: no real message goes out and no real data
 is touched. Put a table in the plan that owns the check, a row per fault: the requirement
 and its path, the fault, the case or inspection expected to catch it, what happened, and
-what that still leaves unshown.
+what that still leaves unshown. Your own pass over checks that belong to several plans
+has its table in the run log, under "Planted faults".
 
 On the second build with a harness every case had been shown to fail, all through faults
 in the input and the state, and none through a fault in what draws the hologram; eight

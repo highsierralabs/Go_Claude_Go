@@ -1,7 +1,7 @@
 // Tests for the skill's plans-check script.   node --test tests/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, '..', '.claude', 'skills', 'go-claude-go', 'scripts', 'plans-check.mjs');
-const { expandBraces, findPlan, globToRegExp, globsOverlap, ownsMatcher, parseFrontmatter, readPlans } = await import(
+const { expandBraces, findPlan, globToRegExp, globsOverlap, ownsMatcher, parseFrontmatter, readPlans, subjectOwner } = await import(
   'file://' + script.replaceAll('\\', '/')
 );
 
@@ -390,5 +390,123 @@ test('no plans at all is a failure, and an unknown flag is bad usage', () => {
     assert.equal(r.code, 1);
     assert.match(r.out, /no plans found/);
     assert.equal(run(root, '--frobnicate').code, 2);
+  });
+});
+
+// The commit check. Four builds committed a plan's file under a "RUN: " subject with the run
+// log, each found only when the orchestrator read its own history: the rule was in words alone.
+const INDEX = ['---', 'owns: [architecture.md, AGENTS.md, docs/RUN_LOG.md, .githooks/**]', '---', '', '# Plans', ''].join('\n');
+const OWNED = {
+  'plans/README.md': INDEX,
+  'plans/T00-foundation.md': plan('T00-foundation', { owns: '[package.json, scripts/**]' }),
+  'plans/T07-polish.md': plan('T07-polish', { owns: '[]', depends_on: '[T00]' }),
+  'architecture.md': '# design\n',
+  'docs/RUN_LOG.md': '# log\n',
+  'package.json': '{}\n',
+  'notes.txt': 'nobody owns this\n',
+};
+
+function git(root, ...args) {
+  const res = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8' });
+  return { code: res.status, out: res.stdout + res.stderr };
+}
+
+function withRepo(files, fn) {
+  withBuild(files, (root) => {
+    assert.equal(git(root, 'init', '-q', '-b', 'main').code, 0);
+    return fn(root);
+  });
+}
+
+function commitCheck(root, subject, ...staged) {
+  git(root, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '.'); // each call judges only what it stages
+  assert.equal(git(root, 'add', '--', ...staged).code, 0);
+  writeFileSync(join(root, 'MSG'), `${subject}\n\n# a comment line git would strip\n`);
+  return run(root, '--commit', join(root, 'MSG'));
+}
+
+test('subjectOwner reads a plan number or RUN from a subject, and nothing from any other', () => {
+  assert.equal(subjectOwner('T05: Add the towers'), 'T05');
+  assert.equal(subjectOwner('T05 M2: The second milestone'), 'T05');
+  assert.equal(subjectOwner('RUN: Start the run log'), 'RUN');
+  assert.equal(subjectOwner('Merge branch main'), null);
+  assert.equal(subjectOwner('T5: too short a number'), null);
+  assert.equal(subjectOwner('RUN M2: the run has no milestones'), null);
+});
+
+test('--commit passes a commit whose paths all belong to the owner its subject names', () => {
+  withRepo(OWNED, (root) => {
+    assert.deepEqual(commitCheck(root, 'RUN: Log the wave', 'docs/RUN_LOG.md'), { code: 0, out: '' });
+    assert.deepEqual(commitCheck(root, 'T07 M1: Polish the first view', 'plans/T07-polish.md'), { code: 0, out: '' });
+  });
+});
+
+test('--commit refuses a plan file under RUN with the run log, and says how to commit it', () => {
+  withRepo(OWNED, (root) => {
+    const r = commitCheck(root, 'RUN: Log the polish report', 'docs/RUN_LOG.md', 'plans/T07-polish.md');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /plans\/T07-polish\.md belongs to T07-polish, and this commit's subject says RUN: commit it under "T07: "/);
+    assert.match(r.out, /1 staged path\(s\) with another owner; nothing was committed/);
+    assert.doesNotMatch(r.out, /RUN_LOG/);
+  });
+});
+
+test('--commit lets the plans ride with RUN when architecture.md is staged: the design commit', () => {
+  withRepo(OWNED, (root) => {
+    const r = commitCheck(root, 'RUN: Add design 1 for approval', 'architecture.md', 'plans/README.md', 'plans/T00-foundation.md', 'plans/T07-polish.md');
+    assert.deepEqual(r, { code: 0, out: '' });
+    // The exception is for plan files only: a task's own paths still need the task's id.
+    const mixed = commitCheck(root, 'RUN: Apply DC-01', 'package.json');
+    assert.equal(mixed.code, 1, mixed.out);
+    assert.match(mixed.out, /package\.json belongs to T00-foundation, and this commit's subject says RUN: commit each owner's paths under its own id/);
+  });
+});
+
+test("--commit refuses one task's commit that holds another task's path or the run's", () => {
+  withRepo(OWNED, (root) => {
+    const r = commitCheck(root, 'T07: Polish', 'plans/T07-polish.md', 'package.json', 'docs/RUN_LOG.md');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /package\.json belongs to T00-foundation, and this commit's subject says T07/);
+    assert.match(r.out, /docs\/RUN_LOG\.md belongs to RUN, and this commit's subject says T07/);
+    assert.match(r.out, /2 staged path\(s\)/);
+  });
+});
+
+test('--commit passes what it cannot judge: no owner, no id in the subject, no plans, no message file', () => {
+  withRepo(OWNED, (root) => {
+    assert.deepEqual(commitCheck(root, 'T07: A stray file', 'notes.txt'), { code: 0, out: '' }, 'a path nobody owns is for --unowned');
+    assert.deepEqual(commitCheck(root, 'Merge branch side', 'package.json'), { code: 0, out: '' }, 'no id: the commit-msg hook judges that');
+    const missing = run(root, '--commit', join(root, 'no-such-file'));
+    assert.equal(missing.code, 0, 'its own fault never stops a commit');
+    assert.match(missing.out, /could not run .* the commit goes on/);
+  });
+  withRepo({ 'package.json': '{}\n' }, (root) => {
+    assert.deepEqual(commitCheck(root, 'T00: Pin the stack and add the plan tooling', 'package.json'), { code: 0, out: '' }, 'before any plan exists');
+  });
+});
+
+test('--commit finds a plan with a broken id by its file, so the commit that repairs it goes through', () => {
+  withRepo({ ...OWNED, 'plans/T05-towers.md': plan('T05-wrong-name', { owns: '[src/towers/**]' }), 'src/towers/a.js': '\n' }, (root) => {
+    assert.deepEqual(commitCheck(root, 'T05: Correct the id', 'plans/T05-towers.md', 'src/towers/a.js'), { code: 0, out: '' });
+    const r = commitCheck(root, 'RUN: Log it', 'docs/RUN_LOG.md', 'plans/T05-towers.md');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /commit it under "T05: "/);
+  });
+});
+
+test('the prepare-commit-msg hook stops such a commit in a real repository and lets a right one through', () => {
+  const hook = readFileSync(join(here, '..', '.claude', 'skills', 'go-claude-go', 'assets', 'prepare-commit-msg'), 'utf8');
+  withRepo({ ...OWNED, '.githooks/prepare-commit-msg': hook, 'scripts/plans-check.mjs': readFileSync(script, 'utf8') }, (root) => {
+    assert.equal(git(root, 'config', 'core.hooksPath', '.githooks').code, 0);
+    assert.equal(git(root, 'add', '--', 'docs/RUN_LOG.md', 'plans/T07-polish.md').code, 0);
+    const refused = git(root, 'commit', '-q', '-m', 'RUN: Log the polish report');
+    assert.notEqual(refused.code, 0, refused.out);
+    assert.match(refused.out, /plans\/T07-polish\.md belongs to T07-polish/);
+    assert.notEqual(git(root, 'rev-parse', '--verify', '-q', 'HEAD').code, 0, 'nothing was committed');
+    assert.equal(git(root, 'reset', '-q', '--', 'plans/T07-polish.md').code, 0);
+    const made = git(root, 'commit', '-q', '-m', 'RUN: Log the polish report');
+    assert.equal(made.code, 0, made.out);
+    assert.equal(git(root, 'add', '--', 'plans/T07-polish.md').code, 0);
+    assert.equal(git(root, 'commit', '-q', '-m', 'T07: Record the report').code, 0);
   });
 });

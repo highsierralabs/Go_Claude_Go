@@ -78,6 +78,19 @@ a case a plain id (`menu-open`, not a path). Leave out of every input set the ru
 run log and `docs/verification/`: none of them changes what a check does, and the last two
 change at the release.
 
+Leave the plan files out of every input set too, though `plans-check` is a member of the
+gate. A plan's progress note and its status change at every unit boundary and again at
+the release; on two builds each closing of a plan made the gate's evidence stale, which
+cost gate runs and fixed the order of the release steps, and a third build that left the
+plans out had no such trouble. What this leaves unseen is a change to a plan's `owns`
+list after the last gate run; the gate runs over the release candidate in any case.
+
+Name under `required_cases` the cases the obligations rest on, the one or two that carry
+each commitment, and not every case the check prints. A case the contract does not name
+still runs, and still fails the receipt when it fails. A list of every id has to be
+rewritten each time a case is added: on one build twice, at 243 and at 253 ids, several
+hundred lines each time.
+
 Give a check that runs on its own, outside the gate, an input set of its own: the script,
 what it imports (follow the imports; a helper folder usually comes whole), the lockfile,
 and the source if the check measures something built from it. The gate keeps the broad
@@ -93,7 +106,13 @@ take; it is logged, not put to the operator.
 
 **While building.** Run a registered check through the runner wherever this skill already
 has you run it: your own run of a task's check before you commit, the gate after a wave,
-the release checks. The runner prints what the check printed (the last 200 lines of a
+the release checks. Run each one through the runner on the day it is registered, and
+again whenever the code that writes its result file changes. A check that has only ever
+been started by hand can pass by its own output and still give an `inconclusive`
+receipt: on one build a film check was registered at the foundation and first run
+through the runner at the release, where it wrote a true-or-false value into its result
+file's `environment`, which takes text, and two requirements were released with no
+passing receipt for a check that had passed. The runner prints what the check printed (the last 200 lines of a
 long one) and then its own line. Read the check's lines as you would have without the
 runner: a line that qualifies a pass (a retry, a fallback, a skipped case) is still yours
 to notice and to write down, and a plain command's receipt does not hold it.

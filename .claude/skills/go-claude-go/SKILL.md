@@ -59,7 +59,8 @@ questions. The structure is there to keep a run honest, not to be filled in for 
   true of this machine and this operator: where new builds go, where the governance kit is,
   which repository to copy the git identity from, which models may do which work, who
   reviews, what is off limits. Where it conflicts with this file it wins; the brief and the
-  operator's answers win over both.
+  operator's answers win over both. Then read the lessons file it names, if there is one:
+  what earlier runs learned and handed on (`references/release.md`).
 - **Resume.** If the brief says `resume`, or names a folder that already holds a
   `docs/RUN_LOG.md`, go to section 11.
 - **No brief.** If the brief is empty, ask what to build. That is not an opening question.
@@ -90,7 +91,7 @@ three only if the first answers opened a decision you cannot settle with a sensi
 default. Then no more questions until the design approval.
 
 - Come with proposals, not open questions. Each option says what the operator would get.
-  Put the one you recommend first.
+  Put the one you recommend first. A figure nothing has measured yet is called a guess.
 - Ask what would change the design most and what only the operator knows: how big the
   first release is and what is left out, who uses it and on what (phone, desktop, GPU,
   offline), a stack choice only where the operator would care which way it goes, the look
@@ -104,6 +105,9 @@ default. Then no more questions until the design approval.
   public is a separate decision after the build.
 - **One question is about size**, unless the brief settled it: small or full mode, each
   with what it means here (the plans, the review count, the ceiling). Recommend one.
+- **One question offers a checkpoint**, where the product has something no check here can
+  judge (sound by ear, a real phone, how it feels in the hand): the release waits for the
+  operator's own try of a candidate, or the gap is named (`references/release.md`).
 - **Name the build in the first question's text** ("I will call it Notelink unless you say
   otherwise"). The name becomes the folder, and its lowercase form with hyphens (the
   *slug*) becomes the tag prefix, so a rename later is a nuisance.
@@ -134,17 +138,8 @@ written, so that the design is the first thing in its history.
       --id-regex '^(T[0-9]{2}( M[0-9]+)?|RUN): '
    ```
 
-   - `--publishes` is passed for every build, private or local: the `pre-push` hook then
-     scans what is pushed for user-home paths, machine names and credentials, so going
-     public later is a decision, not a cleanup.
-   - `--id-regex` makes every commit subject say what it belongs to: `T05: ` or
-     `T05 M2: ` for a plan's work, `RUN: ` for the run's own files (step 5). The hook is
-     on from the first commit.
-   - If no repository on the machine has an identity to copy, stop and ask for the name
-     and noreply address; do not commit under a machine default.
-   - **Attribution follows the profile, which says off.** If the harness reminds you to
-     add `Co-Authored-By` or session trailers, the operator's rule and the profile win, and
-     the hook refuses them anyway.
+   What each flag is for, what to do when no repository has an identity to copy, and why
+   no attribution trailer is added: `references/design.md`, "Adopting the baseline".
 3. **Fill in the profile** (`docs/GOVERNANCE.md`): section "Profile rows" of
    `references/design.md` gives the values, including the ones that replace what
    `adopt.sh` filled in. Running this skill is the operator's standing request that you
@@ -153,19 +148,14 @@ written, so that the design is the first thing in its history.
 4. **Run log.** Copy `assets/run-log-template.md` to `docs/RUN_LOG.md` and fill in the
    kickoff: the brief word for word, each question with the options offered and the answer
    given, the mode and why, the start time and the models. Only the orchestrator writes it.
-5. **Plan tooling and the run's own files.** Copy `scripts/plans-check.mjs` from this
-   skill's folder to the build's `scripts/plans-check.mjs`. It needs only Node. It checks
-   that every plan parses, that dependencies resolve, and that no path has two owners.
-   Owners are the plans, plus **RUN**: the files that belong to the run and to no task.
-   RUN's paths are listed as `owns` in the frontmatter of `plans/README.md`:
-
-   ```yaml
-   ---
-   owns: [architecture.md, AGENTS.md, CLAUDE.md, docs/GOVERNANCE.md, docs/RUN_LOG.md,
-          .gitattributes, .gitignore, .githooks/**]
-   ---
-   ```
-
+5. **Plan tooling and the run's own files.** Copy `scripts/plans-check.mjs` and
+   `scripts/run-clock.mjs` from this skill's folder to the build's `scripts/`, and
+   `assets/prepare-commit-msg` to `.githooks/`. They need only Node. The first checks
+   that every plan parses, that dependencies resolve and that no path has two owners, and
+   through the hook refuses a commit that holds another owner's paths; the second writes
+   the run log's Clock lines from the clock, so that no time there is typed. Owners are
+   the plans, plus **RUN**: the files that belong to the run and to no task, listed as
+   `owns` in the frontmatter of `plans/README.md` (`references/plans.md` has the list).
    Only the orchestrator edits RUN's files and commits them, with `RUN: ` subjects. With
    that list in place `node scripts/plans-check.mjs --unowned` passes only when every
    file has exactly one owner, and it belongs in the gate.
@@ -207,8 +197,8 @@ How to do it well:
   actually installed; it is often not the version you remember. For anything newer than
   your training or central to the design, read its documentation or its source. Mark
   claims in both files as observed, from a source, inferred or from memory. The manifest
-  and lockfile this produces are `T00`'s files: commit them in the design phase, with
-  `scripts/plans-check.mjs`, as `T00: Pin the stack and add the plan tooling`. They are
+  and lockfile this produces are `T00`'s files: commit them in the design phase, with the
+  two scripts of section 3, as `T00: Pin the stack and add the plan tooling`. They are
   the record of the versions the design was written against. No application code yet.
 - **Prototype the riskiest idea first**, in an ignored scratch folder, before the design
   depends on it. A design that is approved and then turns out not to work is the main
@@ -234,13 +224,14 @@ theirs to ignore.
    operator is about to approve: every path owned once. Run it. The bodies of the plans
    may still be being written: for a large split, start planning subagents on them before
    you ask, so the wait is not idle.
-2. **Commit the design**: `architecture.md`, `AGENTS.md`, `CLAUDE.md`, `plans/README.md`
-   and the plans as they stand, as `RUN: Add design 1 for approval`.
-3. Give the operator a **one-screen summary** as your message: what they will get, the
+2. Write the **one-screen summary** to `docs/DESIGN_SUMMARY.md`: what they will get, the
    requirements, what is left out, the stack in one line per choice, the tasks and their
    order, what will be verified and what cannot be on this machine, the delivery they chose,
    and the "What is agreed" list word for word, introduced as "I will come back to you only
-   if one of these has to change."
+   if one of these has to change." Its figures are measured ones, or are called guesses.
+3. **Commit the design**: it, `architecture.md`, `AGENTS.md`, `CLAUDE.md`, `plans/README.md`
+   and the plans as they stand, as `RUN: Add design 1 for approval`. Then send the summary
+   as your message: the question must not point at a message that was never sent.
 4. Ask with AskUserQuestion: approve and build, change something, or stop here. The
    operator may see only the question on a phone, so the question itself names the build,
    says where the design files are, and says what approving starts.
@@ -254,7 +245,7 @@ theirs to ignore.
    closeout reports it.
 
 After the approval you work without check-ins until the build is finished, except as
-section 8 says.
+section 8 says and at a checkpoint the operator chose.
 
 ## 6. Building
 
@@ -264,13 +255,9 @@ subagent brief must carry. In small mode one implementer builds the one build pl
 several of the bullets below change: `references/limits.md` has the table.
 
 - **Which model does the work.** Subagents run on the model of the session the operator
-  started the skill in: that is the model they chose for this build. The local notes or
-  the brief may narrow that. Where they say a model orchestrates only, that model is never
-  handed a task: on such a session set `model` on every Agent call (a call that names no
-  model inherits the session's), and do not start a fork, which always runs on the
-  session's model. A model the notes allow only as an advisor may be asked for advice and
-  is never given work to do. Record the session's model and the models you give subagents
-  in the run log's kickoff.
+  started the skill in, the model they chose for this build, unless the local notes or the
+  brief narrow that: `references/briefs.md` has the rules for a model that only orchestrates
+  or advises, and which kind of agent to start. Record the models in the run log's kickoff.
 - **Reconcile the plans first.** Read every plan against `architecture.md` and against its
   neighbours. Settle each seam (two plans that assume different things about a shared
   interface) in the contracts, not in a plan. Mark a plan `ready` only when an agent could
@@ -287,14 +274,16 @@ several of the bullets below change: `references/limits.md` has the table.
   can sweep a sibling's half-finished work into a commit.
 - **Check before you commit.** A report is a claim. Run the task's check yourself, look at
   what was built the way a user would meet it, then commit that plan's owned paths with a
-  subject that opens with its id. Run the whole gate over the tree after each wave.
+  subject that opens with its id. Run the whole gate over the tree after each wave. A
+  push is a command of its own, after the gate the profile names for that stage has
+  passed (`references/design.md`, "First commits"): never chained to a commit.
 - **With the evidence harness:** write its contract when the foundation task is done, and
   from then on run each registered check through the runner wherever this section has
   you run one (`references/evidence-harness.md`). A receipt records what ran and on what.
   It does not stand in for looking, and an executor's does not stand in for yours.
 - **Carry what was learned into `AGENTS.md`.** Executors do not edit it (it is RUN's, and
   several of them would collide). They write what they found under Surprises in their
-  plan; when you commit a task, move what the next task needs to know into `AGENTS.md`.
+  plan; when a task is committed, carry what the next one needs into `AGENTS.md` under `RUN: `.
 - **Integration, then independent eyes.** When the parts are together: a code review by an
   agent that wrote none of the code, and a pass by an agent that uses the build as a
   stranger would, on the production build. On past builds each of these found real defects
@@ -304,8 +293,11 @@ several of the bullets below change: `references/limits.md` has the table.
 - **How many rounds.** The number is in the agreement, and every pass counts, whatever it
   is called (`references/limits.md`, "The review count"). A build gets one round on the
   product and one on its fixes, with a reserve for a blocker, in either mode; a full
-  design may ask for more. After the last round the product does not change. Only a
-  finding that blocks the release has to be fixed, and two failed repairs to one behaviour
+  design may ask for more. After the last round the product does not change. (That file
+  names two exceptions.) Only a finding that blocks the release has to be fixed: keep the
+  batch of repairs to the blockers and to fixes that touch nothing shared, take back a
+  lesser repair that broke something, and run the stranger's saved sessions again before
+  the confirmation; two failed repairs to one behaviour
   mean reconsidering the approach, not a third patch (the same file). A finding in a
   check, a test or a tool is fixed when a plausible mistake in the product would slip past
   it, when it rejects the product as it is, or when it reports what it did not measure;
@@ -431,7 +423,8 @@ failed through no fault of the change) is an incident. Add a row to the run log'
 scratch folder or an intention to mention it later does not count: the run is long, your
 context will be compacted, and the closeout is written from what is on disk. A subagent
 puts incidents in its report and you add the row. A defect in the build is not an
-incident; it goes to the plan that owns the code.
+incident; it goes to the plan that owns the code. What a later run should learn from one
+is handed on at the closeout (`references/release.md`, "Lessons for the next run").
 
 ## 10. Finished, release and closeout
 
@@ -454,22 +447,27 @@ The last plan is the release task. It owns and writes:
 - **third-party notices** for anything shipped that is not yours. **No licence file**
   unless the operator chose one: that decision is theirs.
 
-Then you, as orchestrator:
+Then you, as orchestrator, once the operator's try of the candidate is in where a
+checkpoint was agreed (`references/release.md`):
 
 1. **Design drift.** Run `git diff <slug>-design-1 -- architecture.md` and summarise it in
    the run log: approved changes by their `DC` id, and the starting values that moved.
 2. Fill in the run log's closeout, write the build cost into the README and `docs/BUILD.md` (`references/plans.md`,
    "The build cost"), and set "Who commits" in the profile to commits on request from here on: the standing
-   request ends with the release. Commit them. With the evidence harness, first do the steps its reference
-   lists under "At the release"; its table adds to the closeout and replaces none of it.
+   request ends with the release. Commit them, each owner's files under its id. With the evidence harness, first do the steps its reference
+   lists under "At the release"; its table adds to the closeout and replaces none of it. The closeout
+   names each finding the reviewer marked unmet that ships as a limit, and its lessons for the next
+   run go to the lessons file (`references/release.md`).
 3. Run the gate and the release checks over the committed tree, and tag that commit
-   `<slug>-v1.0.0`, annotated. A stopped run skips this step and the next.
+   `<slug>-v1.0.0`, annotated, its message carrying their results and the time read then.
+   A stopped run skips this step and the next.
 4. **Delivery.** With a private remote: `git push --follow-tags`. With local only: no
    remote and no push; say that no copy exists off the machine.
 
 End with a report to the operator, short enough to read on a phone:
 
-- how the run ended: complete, complete with approved limits, or stopped and why;
+- how the run ended: complete, complete with approved limits, or stopped and why; and
+  right after it, by name, each finding the reviewer marked unmet that ships as a limit;
 - what was built, where it is, and how to run it;
 - what was verified and how, and what was not;
 - who reviewed it: the tool, the model as it reported itself, the number of rounds and
@@ -481,7 +479,8 @@ End with a report to the operator, short enough to read on a phone:
 - start and finish times, the active time against the ceiling, the rounds used of the
   count, the build cost's headline figures with what they cover, what was installed;
 - anything waiting on them: a push, a licence, going public, a line for their workspace
-  notes. Propose those; do not do them.
+  notes. Propose those; do not do them. What they ask for after the tag (a change, another
+  version, going public) is done and recorded as `references/release.md` says.
 
 ## 11. Resuming a run
 

@@ -5,7 +5,7 @@ format is in `plans.md`.
 
 Contents: [architecture.md](#architecturemd) | [What is agreed](#what-is-agreed) |
 [AGENTS.md](#agentsmd) | [Evidence tags](#evidence-tags) | [Profile rows](#profile-rows) |
-[First commits](#first-commits)
+[First commits](#first-commits) | [Adopting the baseline](#adopting-the-baseline)
 
 The two files answer different questions and neither repeats the other. `architecture.md`
 is what is being built and why it is shaped that way. `AGENTS.md` is how to work on it.
@@ -49,6 +49,14 @@ evidence tags in use.
      decide: give with it the ordinary things a user does and one or two examples of what
      would be unacceptable (a view that jumps, a control that stops answering, a blank
      screen that does not come back).
+   - Read each requirement against the rest of the design before the approval. Does the
+     stack (section 2) or the verification (section 6) need anything its wording rules
+     out, such as "with X and Y alone" beside a third tool that the scripts run on? Does
+     the system design make it true as worded? A requirement carried over from another
+     build's design is written again for this one, not copied. On two builds running, the
+     one design change the build itself raised came from a requirement's wording and was
+     found by the first review round: one the design's own stack section contradicted,
+     and one copied from the build before, where it had been true.
    - *Non-goals and gaps*: what was considered and left out, and what is already known to
      be limited or unverifiable here (no real phone, finite precision, an estimate that is
      rough near a boundary). This protects the build from growing and tells the operator
@@ -78,6 +86,13 @@ evidence tags in use.
    each by name. A gate that shortens the output of its members keeps every line that
    qualifies a pass (a retry, a fallback, a skipped case): a pass that hides how it passed
    reads as more than it is.
+
+   While modules are still missing the whole gate cannot pass, and a push still wants a
+   green gate (baseline rule 11). So the gate has a named mode that leaves out the
+   members whose module is not built yet and prints each one it left out, and the profile
+   says which mode a push rests on at which stage ("Profile rows"). The foundation task
+   builds both. On three builds running, a milestone push went out on a red or a
+   qualified gate because the profile named only the strict one.
 
    Choose the least elaborate evidence that can carry each requirement, and choose it
    here, where the operator approves it. Automate what is cheap and repeats: a size, a
@@ -205,6 +220,10 @@ Guidance for choosing the rows:
   question for the operator, and a missed tuning into a blocked release.
 - **Include** what the operator asked for or chose in their answers, what a user of the
   finished thing would notice, and the few structural choices everything else rests on.
+  A checkpoint they chose is a row ("A checkpoint before the release: the operator tries
+  the candidate on their phone"), and section 6 has its row too: what they are asked to
+  try, on what, and what would count as wrong (`release.md`, "The operator's
+  checkpoint"). With none chosen, what only a person can judge is a gap in section 1.
 - **Leave out** what only a builder would notice: minor libraries, internal file layout,
   algorithms inside a module, numbers, the task split. Listing these turns every routine
   course change into a question, which is the opposite of what the operator wants.
@@ -303,12 +322,12 @@ the plain "Yes" it writes.
 | Branch cycle | Direct commits on `main` |
 | Who commits, and when | During the first build, up to tag `<slug>-v1.0.0`: the orchestrating agent commits each finished unit on its own, at the operator's standing request (the go-codex-go run). During a parallel wave only the orchestrator commits. After the release: only when the operator asks |
 | Commit unit | One finished plan milestone or task |
-| Id scheme | The subject opens with what the commit belongs to: `T05: ` or `T05 M2: ` for a plan's work, `RUN: ` for the run's own files (the design, the run log, the governance files; listed in `plans/README.md`). Enforced by `commit-msg` |
+| Id scheme | The subject opens with what the commit belongs to: `T05: ` or `T05 M2: ` for a plan's work, `RUN: ` for the run's own files (the design, the run log, the governance files; listed in `plans/README.md`). Enforced by `commit-msg`. A commit holds only its owner's paths: `prepare-commit-msg` refuses one that holds another's. A plan's own file goes under the plan's id, or with `architecture.md` under `RUN: ` when the design itself changes (the design commit, a design change applied) |
 | Attribution | Off |
 | Tag scheme | `<slug>-design-<n>` for the approved design and each approved revision of it; `<slug>-vX.Y.Z` for releases. Annotated, never moved |
 | Line endings | LF-normalized (`* text=auto eol=lf`) |
-| Gate command | The build's gate, for example `npm run check`, with `node scripts/plans-check.mjs --unowned`. Before the foundation task has built the gate: `node scripts/plans-check.mjs --unowned` alone |
-| Who pushes, and when | Local only: nobody, until the operator asks. Private remote: the orchestrator, at milestones and at the release, as the operator approved in the opening answers |
+| Gate command | The build's gate, for example `npm run check`, with `node scripts/plans-check.mjs --unowned`. By stage, each named with its command: before the foundation task has built the gate, `node scripts/plans-check.mjs --unowned` alone; from then until every module exists, the gate in its mode that leaves out what is not built yet; from integration on, the whole gate |
+| Who pushes, and when | Local only: nobody, until the operator asks. Private remote: the orchestrator, at milestones and at the release, as the operator approved in the opening answers. A push is a command of its own, made after the gate for that stage has passed over the committed tree and its result has been read; it is never chained to a commit |
 | A push publishes | Treated as yes, so the tree stays fit to publish. Nothing is public |
 | Gate-then-amend | Off |
 | Parallel work | Shared tree. Each plan's `owns` list is its set of paths; the orchestrator holds RUN's |
@@ -324,11 +343,42 @@ By path, never `git add -A`, `git add .` or `git commit -a` (SKILL.md section 3)
 - `.gitignore` and `.gitattributes` together, as a commit of their own (baseline
   rule 10): `RUN: Add .gitattributes and .gitignore`.
 - `.githooks/` and `docs/GOVERNANCE.md`, after
-  `git update-index --chmod=+x .githooks/commit-msg .githooks/pre-push .githooks/check-commit-msg.sh .githooks/public-safety.sh`:
+  `git update-index --chmod=+x .githooks/commit-msg .githooks/prepare-commit-msg .githooks/pre-push .githooks/check-commit-msg.sh .githooks/public-safety.sh`:
   `RUN: Adopt the git governance baseline`.
 - `docs/RUN_LOG.md`: `RUN: Start the run log`.
 
+The ownership hook is already in `.githooks/` when the second of these is made (SKILL.md
+section 3, step 5: copy `assets/prepare-commit-msg` from this skill's folder to
+`.githooks/prepare-commit-msg`), so it goes in with the kit's hooks. It is not part of
+the governance kit and changes none of the kit's files. From then on a commit made with
+its message on the command line (`-m`, as every commit of a run is) that holds another
+owner's paths is refused, with a line that says under which id each path goes. It passes
+what it cannot judge (a path nobody owns, a subject with no id, a message still to be
+written in an editor, a tree with no plans yet), so `plans-check --unowned` in the gate
+is still what finds a file with no owner. A refusal is not an incident: give each
+owner's paths a commit of their own. That holds at the closeout too, where the run log
+and the profile are RUN's and the README and the build page are the release plan's.
+
 If the build has a private remote, GitHub creates it empty and private
 (`gh repo create <owner>/<Name> --private --source . --remote origin`), and the first push
-is the design commit, after the operator has approved the design. Check before each push
-that the gate is green over the committed tree (baseline rule 11).
+is the design commit, after the operator has approved the design. Before each push, run
+the gate for the stage ("Profile rows") over the committed tree and read its result;
+then push, in a command of its own (baseline rule 11). A push chained to a commit goes
+out whatever the gate said, and one that seems to hang may only be slow: the `pre-push`
+scan reads every tracked file, and a repository with large binaries takes minutes.
+
+## Adopting the baseline
+
+What SKILL.md section 3, step 2, leaves to this page.
+
+- `--publishes` is passed for every build, private or local: the `pre-push` hook then
+  scans what is pushed for user-home paths, machine names and credentials, so going
+  public later is a decision, not a cleanup.
+- `--id-regex` makes every commit subject say what it belongs to: `T05: ` or `T05 M2: `
+  for a plan's work, `RUN: ` for the run's own files. The hook is on from the first
+  commit.
+- If no repository on the machine has an identity to copy, stop and ask for the name and
+  noreply address; do not commit under a machine default.
+- **Attribution follows the profile, which says off.** If the harness reminds you to add
+  `Co-Authored-By` or session trailers, the operator's rule and the profile win, and the
+  hook refuses them anyway.

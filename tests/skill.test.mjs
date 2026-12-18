@@ -458,6 +458,127 @@ test('the README shows the product, the build page holds the record, and both ca
   assert.match(runLog, /^\| Build cost \| the headline figures/m, 'the run log: the closeout has the row');
 });
 
+test('after a review of sixteen run logs: rules that words did not hold are held by tools, and the release has a form', () => {
+  // The operator had the incidents, reviews, decisions and closeouts of the first sixteen builds
+  // read through (2026-12-18) and ratified every change proposed from them. Three faults kept
+  // coming back under rules the skill already stated (a time written ahead of the clock, a plan
+  // file committed under RUN, a push on a red gate); a batch of repairs came back from its
+  // confirmation about a third incomplete on nine builds of nine; and ten builds of thirteen
+  // were changed at the operator's word within two days of their tag, each in a form of its own.
+  const skillText = read('SKILL.md');
+  const limits = read('references/limits.md');
+  const designText = read('references/design.md');
+  const briefs = read('references/briefs.md');
+  const plansText = read('references/plans.md');
+  const release = read('references/release.md');
+  const reference = read('references/evidence-harness.md');
+  const template = read('assets/run-log-template.md');
+
+  // The tools, and the places that send a run to them.
+  for (const file of ['scripts/run-clock.mjs', 'assets/prepare-commit-msg', 'references/release.md']) assert.ok(files.includes(file), `${file} is bundled`);
+  assert.match(read('scripts/plans-check.mjs'), /^\/\/ plans-check 1\.1: /, 'plans-check carries the commit check');
+  assert.match(read('assets/prepare-commit-msg'), /^node scripts\/plans-check\.mjs --commit "\$1" >&2$/m, 'the hook calls it');
+  assert.match(read('assets/prepare-commit-msg'), /Validates only; never stages or writes/, 'the hook only validates');
+  assert.match(skillText, /Copy `scripts\/plans-check\.mjs` and\s+`scripts\/run-clock\.mjs` from this skill's folder to the build's `scripts\/`, and\s+`assets\/prepare-commit-msg` to `\.githooks\/`/, 'section 3: the three files are copied');
+  assert.match(designText, /copy\s+`assets\/prepare-commit-msg` from this skill's folder to\s+`\.githooks\/prepare-commit-msg`/, 'design.md: where the hook goes');
+  assert.match(designText, /chmod=\+x \.githooks\/commit-msg \.githooks\/prepare-commit-msg /, 'design.md: it goes in with the baseline commit, executable');
+  assert.doesNotMatch(designText, /RUN: Add the ownership hook/, 'design.md: the first commits are still three');
+  assert.match(designText, /A refusal is not an incident: give each\s+owner's paths a commit of their own/, 'design.md: what to do when it refuses');
+  assert.match(designText, /It is not part of\s+the governance kit and changes none of the kit's files/, 'design.md: the kit is left alone');
+  assert.match(designText, /`prepare-commit-msg` refuses one that holds another's/, 'design.md: the profile says what enforces it');
+  assert.match(plansText, /\*\*A commit holds one owner's paths\*\*/, 'plans.md: the rule');
+  assert.match(plansText, /with `architecture\.md` in the same commit/, 'plans.md: the one case where plans go under RUN');
+  assert.match(template, /The Clock lines are written by `node scripts\/run-clock\.mjs`, which reads the clock\s+itself/, 'the run log: who writes the Clock lines');
+  assert.match(template, /never typed from\s+memory/, 'the run log: no time from memory');
+  assert.match(template, /^- HH:MM, /m, "the run log: the example line the script replaces is still there");
+  assert.match(limits, /it reads the clock itself and\s+appends the line, so no time in the Clock section is typed/, 'limits.md: the clock is read by the script');
+
+  // A push rests on a gate that can pass at that stage, and is a command of its own.
+  assert.match(designText, /a named mode that leaves out the\s+members whose module is not built yet and prints each one it left out/, 'design.md: the gate before every module exists');
+  assert.match(designText, /from then until every module exists, the gate in its mode that leaves out what is not built yet; from integration on, the whole gate/, 'design.md: the profile row by stage');
+  assert.match(designText, /it is never chained to a commit/, 'design.md: who pushes');
+  assert.match(skillText, /push is a command of its own, after the gate the profile names for that stage has\s+passed/, 'section 6: the push');
+  assert.match(plansText, /Its gate has the mode a milestone push rests on while modules are still missing/, 'plans.md: the foundation builds it');
+
+  // Every brief carries what a subagent cannot see for itself.
+  assert.match(briefs, /\*\*Off limits, word for word\.\*\* A subagent sees neither the local notes nor the\s+operator's instruction files/, 'briefs.md: off limits');
+  assert.match(briefs, /\*\*Scripts are files\.\*\*/, 'briefs.md: no pasted programs');
+  assert.match(briefs, /no heredoc, no inline\s+program on the command line \(`-e`, `-c`\), no command that reads standard input/, 'briefs.md: the three forms');
+  assert.match(briefs, /Say it as a rule and not as a warning/, 'briefs.md: a warning did not hold');
+  assert.match(briefs, /\*\*Paths are absolute where a tool has a working folder of its own\.\*\*/, 'briefs.md: absolute paths');
+  assert.match(briefs, codex ? /is started as a worker that can write\s+files/ : /is started as a type that can write\s+files \(`general-purpose`\)/, 'briefs.md: the kind of agent');
+  assert.match(briefs, /is asked for no report\s+file/, 'briefs.md: findings come back in the report');
+  if (!codex) assert.match(briefs, /set `model` on every Agent\s+call/, 'briefs.md: the model rules moved here from SKILL.md');
+
+  // The batch of repairs, and what happens after it.
+  assert.match(limits, /\*\*Keep the batch small\.\*\* A repair is a product change made late and read once/, 'limits.md: the batch');
+  assert.match(limits, /only a fix that touches nothing shared/, 'limits.md: what joins the blockers');
+  assert.match(limits, /\*\*A lesser repair that broke something is taken back\.\*\*/, 'limits.md: taken back');
+  assert.match(limits, /it is not for a blocker's repair, which goes to the\s+reserve/, 'limits.md: taking back is not the reserve');
+  assert.match(limits, /\*\*Run the stranger's sessions again after the batch\.\*\*/, 'limits.md: the sessions are run again');
+  assert.match(limits, /Two things are not such a change/, 'limits.md: the two exceptions to the frozen product are named');
+  assert.match(limits, /\*\*A finding the reviewer marked as leaving a commitment unmet, which you judge not to\s+block, is yours to call and the operator's to see\.\*\*/, 'limits.md: a downgraded finding is shown');
+  assert.match(briefs, /Ask it to leave its sessions behind as scripts in its own\s+folder/, 'briefs.md: the tester keeps its sessions');
+  assert.match(skillText, /keep the\s+batch of repairs to the blockers and to fixes that touch nothing shared, take back a\s+lesser repair that broke something, and run the stranger's saved sessions again before\s+the confirmation/, 'section 6: the three rules in one line');
+  assert.match(skillText, /does not change\. \(That file\s+names two exceptions\.\)/, 'section 6: the frozen product has its two named exceptions');
+  assert.match(skillText, /except as\s+section 8 says and at a checkpoint the operator chose/, 'section 5: the checkpoint is a check-in');
+  assert.match(skillText, /once the operator's try of the candidate is in where a\s+checkpoint was agreed/, 'section 10: the try comes before the closeout');
+  assert.match(skillText, /Commit them, each owner's files under its id/, 'section 10: the closeout is committed by owner');
+  assert.match(skillText, /with the\s+two scripts of section 3, as `T00: Pin the stack and add the plan tooling`/, 'section 4: both copied scripts are committed');
+  assert.match(skillText, /into `AGENTS\.md` under `RUN: `/, 'section 6: what was learned is the run\'s commit');
+  assert.match(release, /and before the closeout is written/, 'release.md: when the try happens');
+  assert.match(release, /The\s+reserve is not for this/, 'release.md: the reserve keeps its one use');
+  assert.match(template, /^\| Marked unmet, released as limits \|/m, 'the run log: the closeout row');
+  assert.match(skillText, /by name, each finding the reviewer marked unmet that ships as a limit/, 'section 10: the closing report leads with them');
+
+  // The design: wording, figures, and a summary that exists before it is pointed at.
+  assert.match(designText, /Read each requirement against the rest of the design before the approval/, 'design.md: wording is read against the design');
+  assert.match(designText, /is written again for this one, not copied/, 'design.md: no requirement is carried over');
+  assert.match(skillText, /A figure nothing has measured yet is called a guess/, 'section 2: a figure in a question');
+  assert.match(skillText, /Write the \*\*one-screen summary\*\* to `docs\/DESIGN_SUMMARY\.md`/, 'section 5: the summary is a file');
+  assert.match(skillText, /the question must not point at a message that was never sent/, 'section 5: the summary is sent before the question');
+  assert.match(plansText, /`docs\/RUN_LOG\.md`, `docs\/DESIGN_SUMMARY\.md`/, "plans.md: the summary is the run's file");
+
+  // Around the release.
+  for (const heading of ["The operator's checkpoint", 'Lessons for the next run', 'After the release', 'Going public']) {
+    assert.ok(release.includes(`\n## ${heading}\n`), `release.md: ${heading}`);
+  }
+  assert.match(skillText, /\*\*One question offers a checkpoint\*\*/, 'section 2: the checkpoint is offered');
+  assert.match(release, /\*\*Offer it, do not assume it\.\*\*/, 'release.md: the operator chooses');
+  assert.match(release, /It is a queue, not a second rule book/, 'release.md: the lessons file is cleared by the operator');
+  assert.match(release, /it is appended to and never\s+rewritten, only by the orchestrator, and it holds nothing private/, 'release.md: what a run may do to the lessons file');
+  assert.match(release, /An entry is one run's report and\s+not a rule/, 'release.md: a lesson is not a rule');
+  assert.match(release, /\*\*A round, or not\.\*\* No count is agreed any more, so it is said each time/, 'release.md: a later change says whether it is reviewed');
+  assert.match(release, /"reviewed by"\s+with the model as it reported itself, or "seen by no round"/, 'release.md: the record says which');
+  assert.match(release, /\*\*The gate, always\.\*\*/, 'release.md: the gate runs over every tag');
+  assert.match(release, /Nothing is made public by a run\./, 'release.md: going public is asked for');
+  assert.match(release, /text and binary files alike/, 'release.md: the scan reads binaries');
+  assert.match(release, /Pushed history is not rewritten\./, 'release.md: history stays');
+  assert.match(release, /never something to work round/, 'release.md: a refused site goes to the operator');
+  assert.match(skillText, /Then read the lessons file it names, if there is one/, 'section 1: the lessons are read');
+  assert.match(skillText, /its message carrying their results and the time read then/, 'section 10: the tag carries the last gate result');
+  assert.match(skillText, /is done and recorded as `references\/release\.md` says/, 'section 10: after the tag');
+  for (const heading of ['Planted faults', 'Operator checks', 'Reconsidered', 'After the release']) {
+    assert.match(template, new RegExp(`^## ${heading}$`, 'm'), `the run log: ${heading}`);
+  }
+  assert.match(template, /^\*\*For the next run\.\*\*/m, 'the run log: the lessons');
+
+  // The evidence harness: three things its pilots cost.
+  assert.match(reference, /Leave the plan files out of every input set too, though `plans-check` is a member of the\s+gate/, 'the harness reference: plans are not an input');
+  assert.match(reference, /Name under `required_cases` the cases the obligations rest on/, 'the harness reference: not every case is required');
+  assert.match(reference, /Run each one through the runner on the day it is registered/, 'the harness reference: a check is tried under the runner at once');
+
+  // What was moved out of SKILL.md to make room is where SKILL.md says it is.
+  assert.match(skillText, /`references\/design\.md`, "Adopting the baseline"/, 'section 3 points to the flags');
+  assert.ok(designText.includes('\n## Adopting the baseline\n'), 'design.md: the section');
+  assert.match(designText, /`--publishes` is passed for every build, private or local/, 'design.md: the flags are explained there');
+  assert.match(designText, /\*\*Attribution follows the profile, which says off\.\*\*/, 'design.md: attribution');
+  assert.match(plansText, /owns: \[architecture\.md, AGENTS\.md, CLAUDE\.md, docs\/GOVERNANCE\.md, docs\/RUN_LOG\.md,\n\s+docs\/DESIGN_SUMMARY\.md, \.gitattributes, \.gitignore, \.githooks\/\*\*\]/, "plans.md: RUN's list, as it is written in the index");
+  for (const file of ['scripts/run-clock.mjs', 'assets/prepare-commit-msg', 'references/release.md']) {
+    if (codex) assert.equal(read(file), readFileSync(join(here, '..', '.claude', 'skills', 'go-claude-go', file), 'utf8'), `${file} is the same in both skills`);
+  }
+});
+
 test('plain ASCII plus the section sign, LF line endings', () => {
   // The section sign is how the builds cite architecture.md, so the references use it.
   for (const file of files) {

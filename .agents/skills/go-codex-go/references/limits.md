@@ -42,7 +42,7 @@ before code, and reporting only what was run.
 
 | SKILL.md | In small mode |
 |---|---|
-| 2, questions | One call, and only for what would otherwise stop the build. A brief that states the scope and says it is approved needs no question that repeats it: record its words in the kickoff as that authority |
+| 2, questions | One call, and only for what would otherwise stop the build. A brief that states the scope and says it is approved needs no question that repeats it: record its words in the kickoff as that authority. A checkpoint (`release.md`) is offered only where the brief names something only a person can judge; otherwise that is a named gap |
 | 4, design | `architecture.md` of about a page (aim for it; no word count is enforced): what the user gets, the commitments, the targets, how each commitment is checked, the non-goals and the gaps, the review count and the ceiling, what is agreed. A section with nothing to say is left out. Prototype only an idea a commitment depends on, inside the ceiling; when a cheap prototype cannot establish a target, choose a simpler design or state the limit |
 | 4, plans | Two: `T00-build` and `T01-release` (`plans.md`, "Small builds") |
 | 5, approval | One screen and one answer. If the brief approved the scope and the design in advance, commit the design, tag it, record the brief's words as the approval and go on without asking |
@@ -86,6 +86,29 @@ accounts or systems), and the operator approves that number with the design.
   returned findings is never repeated under its number.
 - **The first round** looks for defects, unprimed. Then **one batch of repairs**: triage
   every finding first, then fix together. Do not send fixes round by round.
+- **Keep the batch small.** A repair is a product change made late and read once. On the
+  nine builds that had a confirmation round, the reviewer judged about a third of the
+  repairs incomplete and found three to ten new faults from each batch, and after the
+  last round those ship as limits. The runs had repaired two to eight times as many
+  findings as blocked. So the batch holds the blockers ("What blocks a release") and, of
+  the rest, only a fix that touches nothing shared: a wrong word, a constant, a guard at
+  one call site. A lesser finding whose fix would change state, timing or an interface
+  that other behaviour passes through is written down as a limit, unrepaired. Each
+  repair's line in its plan names what else uses what it changed.
+- **A lesser repair that broke something is taken back.** When the confirmation shows
+  that the repair of a finding which did not block has broken something beside it, put
+  that repair's change back, run the gate, and write the finding down as a limit. The
+  product is then, in that place, what the first round read, so no round is needed for
+  it; the Reviews table says what was taken back. If it cannot be taken back cleanly,
+  because another repair rests on it, leave it and write the breakage down as the limit.
+  This is not a new repair, and it is not for a blocker's repair, which goes to the
+  reserve.
+- **Run the stranger's sessions again after the batch.** The reviewer can seldom run the
+  product, so a confirmation is a reading of code. Where the stranger's-eyes tester left
+  its sessions as scripts (`briefs.md`), run them on the repaired build before the
+  confirmation is sent, and treat what they show as you would a finding. It is testing,
+  not a round. On one build a repair passed its test and the gate and failed in use; the
+  stranger's sessions, run again, were what showed it.
 - **A confirmation** is given the findings that were acted on, what was done for each
   and the changed paths, and is asked two things: is each one fixed, and did a fix break
   something beside it. There is no confirmation only when the product is left exactly as
@@ -113,6 +136,11 @@ accounts or systems), and the operator approves that number with the design.
 - **After the last round the product does not change.** What that round found and does
   not block is written down as a limit. A product change after it reopens the candidate:
   it needs its checks and a round, from what is left of the count or from the operator.
+  Two things are not such a change, and each is entered in the Reviews table as made
+  after the last round and seen by no round: a lesser repair taken back, as above; and,
+  where a checkpoint was agreed (`release.md`, "The operator's checkpoint"), a tuning the
+  operator asks for there that moves only what a person judges (a level, a colour, a
+  timing, a default, a word) and that the gate passes.
 - **Count findings once.** In the closeout tell apart defects that were there from the
   start, regressions a repair introduced, repairs that were incomplete, and faults in
   checks. One finding seen in three rounds is one defect and two failed repairs, not
@@ -127,9 +155,17 @@ A finding blocks when, and only when:
 - a statement the closeout needs rests on a check that does not show it.
 
 Polish, an edge case nobody asked about, a target missed inside a commitment that still
-holds: fix these in the one batch if that is cheap, and otherwise write them down. A
-faulty check blocks only when acceptance rests on it, and the remedy may be to narrow
-the statement instead of hardening the check.
+holds: fix these in the one batch if that is cheap and touches nothing shared ("The
+review count"), and otherwise write them down. A faulty check blocks only when
+acceptance rests on it, and the remedy may be to narrow the statement instead of
+hardening the check.
+
+**A finding the reviewer marked as leaving a commitment unmet, which you judge not to
+block, is yours to call and the operator's to see.** It goes by name into the closeout's
+row "Marked unmet, released as limits" and into the first lines of the closing report,
+with the reviewer's steps in a line and your reason. It is not folded into a list of
+known limits. On one build two findings were released so; asked afterwards, the operator
+had both repaired.
 
 ## Two failed repairs
 
@@ -200,6 +236,10 @@ the size question asks.
 
 - **Read the clock at every unit boundary** (a milestone, a round sent or returned, a
   batch of repairs) and write the reading and the active minutes used in the run log.
+  The build's copy of `scripts/run-clock.mjs` does both: it reads the clock itself and
+  appends the line, so no time in the Clock section is typed. Seven of the first thirteen
+  builds logged a time written from memory or ahead of its event, against a rule their
+  own log stated.
 - **Give anything long a deadline before it starts.** A boundary is no use if one unit
   can run through the ceiling: before an executor, a review or a long check is started,
   work out what is left after the time the closeout needs, and tell the executor when to

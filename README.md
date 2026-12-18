@@ -76,8 +76,10 @@ threads. Separate CLI reviews have their own sessions. Report omissions and use
 | `.claude/skills/go-claude-go/references/briefs.md` | What every subagent brief must carry |
 | `.claude/skills/go-claude-go/references/limits.md` | What keeps a run in proportion: the two modes, the review count, what blocks a release, when to stop patching, the check budget, the ceiling, and the three ways a run ends |
 | `.claude/skills/go-claude-go/assets/` | The plan skeleton and the run-log skeleton copied into each build; the forms of a build's README (a showcase of the product) and of its `docs/BUILD.md` (how it was built and checked, the known limits, the build cost); the evidence harness's two templates |
+| `.claude/skills/go-claude-go/references/release.md` | Around the release: a checkpoint where the operator tries a candidate, the lessons a run hands to the next one, the form of work asked for after the tag, and the steps of going public |
 | `.claude/skills/go-claude-go/scripts/build-cost.mjs` | Run where it is at a build's closeout, not copied: API responses and tokens for each agent and model from the session's transcripts, and the metered cost from a usage log |
-| `.claude/skills/go-claude-go/scripts/plans-check.mjs` | Copied into each build: plans parse, dependencies resolve, and every path has exactly one owner (a plan, or RUN for the run's own files) |
+| `.claude/skills/go-claude-go/scripts/plans-check.mjs` | Copied into each build: plans parse, dependencies resolve, and every path has exactly one owner (a plan, or RUN for the run's own files). With `assets/prepare-commit-msg`, copied to the build's hooks, it also refuses a commit that holds another owner's paths |
+| `.claude/skills/go-claude-go/scripts/run-clock.mjs` | Copied into each build: writes the run log's Clock lines with the time it reads itself, so that none is typed |
 | `.claude/skills/go-claude-go/references/evidence-harness.md` | The evidence harness, a pilot a build uses only when its brief asks: how to set it up and use it, and the reference for its runner |
 | `.claude/skills/go-claude-go/scripts/gcg-evidence.mjs` | The harness's runner, copied into a build that uses it: a receipt for each registered check that ran, and an assessment of whether that evidence still applies. Observe mode only: it blocks nothing |
 | `tests/` | Tests for the script and for the skill's own consistency |
@@ -154,13 +156,16 @@ for Codex. Each version reads its own local defaults before asking questions.
                              and one T##-slug.md per task
       docs/GOVERNANCE.md     the git profile
       docs/RUN_LOG.md        brief, questions and answers, approvals, design changes,
-                             decisions made for you, incidents, closeout
+                             decisions made for you, incidents, closeout, and what
+                             was asked for after the release
+      docs/DESIGN_SUMMARY.md the one screen put to you with the design
       README.md              the product shown to a visitor, with a short build cost
       docs/BUILD.md          how it was built, what was checked and what was not,
                              every known limit, the build cost in full
       docs/screenshots/      the README's pictures
-      scripts/plans-check.mjs
-      .githooks/             commit-msg and pre-push, validating only
+      scripts/plans-check.mjs  scripts/run-clock.mjs
+      .githooks/             commit-msg, prepare-commit-msg and pre-push,
+                             validating only
       ...                    the build itself
 
 Tags: `<slug>-design-1` on the approved design (and `-design-2`, ... on each approved

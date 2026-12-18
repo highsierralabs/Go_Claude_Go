@@ -23,6 +23,9 @@ task's code. Aim for that, and the rest follows.
   core code, the gate and per-task check, the plan tooling, and whatever lets a task be
   seen alone (a dev page that loads one module, a fixture, a command). It owns every file
   that more than one task would otherwise want to edit. It runs alone and finishes first.
+  Its gate has the mode a milestone push rests on while modules are still missing
+  (`design.md`, section 6), and a line in its acceptance list shows that mode passing
+  on the foundation alone and the whole gate failing there.
 - **Then the parallel middle**: tasks that share only the frozen contracts. If two tasks
   need each other's output, either the seam belongs in the contracts or they are one task.
 - **Then the serial end**: integration (the shipped entry point that wires the parts
@@ -40,11 +43,25 @@ task's code. Aim for that, and the rest follows.
 - **Every path has exactly one owner.** `plans-check` proves no path has two; with
   `--unowned` it also fails on a file with none. A plan always owns its own plan file.
 - **The run's own files belong to RUN**, not to a task: `architecture.md`, `AGENTS.md`,
-  `CLAUDE.md`, `docs/GOVERNANCE.md`, `docs/RUN_LOG.md`, `.gitattributes`, `.gitignore`,
-  `.githooks/**` and the plan index. They are listed as `owns` in the frontmatter of
-  `plans/README.md`, only the orchestrator edits them, and their commits open with
-  `RUN: `. Do not give them to T00: that would make one executor the only agent allowed
-  to touch the design.
+  `CLAUDE.md`, `docs/GOVERNANCE.md`, `docs/RUN_LOG.md`, `docs/DESIGN_SUMMARY.md`,
+  `.gitattributes`, `.gitignore`, `.githooks/**` and the plan index. They are listed as
+  `owns` in the frontmatter of `plans/README.md`, only the orchestrator edits them, and
+  their commits open with `RUN: `. Do not give them to T00: that would make one executor
+  the only agent allowed to touch the design.
+
+  ```yaml
+  ---
+  owns: [architecture.md, AGENTS.md, CLAUDE.md, docs/GOVERNANCE.md, docs/RUN_LOG.md,
+         docs/DESIGN_SUMMARY.md, .gitattributes, .gitignore, .githooks/**]
+  ---
+  ```
+- **A commit holds one owner's paths**, and the `prepare-commit-msg` hook refuses one that
+  does not (`design.md`, "First commits"). A plan's own file is the plan's: a change you
+  make to its status line is committed under that plan's id (`T07: Mark blocked on
+  DC-02`), not swept into a `RUN: ` commit with the run log, which four builds did and
+  found only by reading their own history. The one case where plan files go under
+  `RUN: ` is a change to the design itself, with `architecture.md` in the same commit:
+  the design put up for approval, a revision of it, a design change applied.
 
 ## The index
 

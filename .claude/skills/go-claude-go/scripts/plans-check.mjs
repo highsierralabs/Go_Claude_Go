@@ -1,11 +1,20 @@
-// plans-check 1.0: the plan files of a build are well formed and no path has two owners.
+// plans-check 1.1: the plan files of a build are well formed, no path has two owners, and a
+// commit holds only the paths of the owner its subject names.
 //
 // USAGE:  node scripts/plans-check.mjs [--root <dir>] [--unowned] [--owner <path>]
+//         node scripts/plans-check.mjs [--root <dir>] --commit <message file>
 //           (no flags)       every plans/T##-*.md parses, its dependencies resolve, and
 //                            no two owners hold the same path
 //           --unowned        also list files nobody owns (tracked, or untracked and not
 //                            ignored); needs git
 //           --owner <path>   print the owner of one path, and nothing else
+//           --commit <file>  for the prepare-commit-msg hook: read the subject from the
+//                            message file and fail if a staged path belongs to another
+//                            owner than the one the subject names ("T05: ", "T05 M2: " or
+//                            "RUN: "). A path nobody owns passes (--unowned reports those),
+//                            and so does a plan file under "RUN: " when architecture.md is
+//                            staged with it: a change to the design carries its plans.
+//                            Needs git. A fault of its own never stops a commit.
 //           --root <dir>     the build folder; default is the current folder
 // Owners are the plans, plus RUN: the files that belong to the run itself and not to any
 // task (the design, the run log, the governance files). RUN's paths are the "owns" list in
@@ -305,20 +314,85 @@ export function owners(plans, path) {
   return plans.filter((plan) => ownsMatcher(plan)(path));
 }
 
+/** The owner a commit subject names: a plan's number ("T05") or "RUN". Null when it names none. */
+export function subjectOwner(subject) {
+  const m = /^(?:(T\d\d)(?: M\d+)?|(RUN)): /.exec(subject);
+  return m ? (m[1] ?? m[2]) : null;
+}
+
+/** Paths staged for the next commit, relative to root. Null when git cannot say. */
+export function stagedFiles(root = '.') {
+  const res = spawnSync('git', ['-c', 'core.quotepath=off', 'diff', '--cached', '--name-only', '--no-renames'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (res.status !== 0) return null;
+  return res.stdout.split(/\r?\n/).filter((l) => l !== '');
+}
+
+/** Staged paths that belong to another owner than the one the subject names. */
+export function commitProblems(plans, run, subject, files) {
+  const named = subjectOwner(subject);
+  if (named === null) return [];
+  // A plan whose id is missing or wrong is still found by its file's number, so that the
+  // commit which repairs it is not refused.
+  const mine = named === 'RUN' ? run : (findPlan(plans, named) ?? plans.find((p) => p.file.slice(p.file.lastIndexOf('/') + 1).startsWith(named + '-')));
+  const everyone = run ? [...plans, run] : plans;
+  const designChange = files.some((f) => normal(f) === 'architecture.md');
+  const problems = [];
+  for (const file of files) {
+    const held = owners(everyone, file);
+    if (held.length === 0 || (mine && held.includes(mine))) continue;
+    const ownPlanFile = held.some((p) => p !== run && p.file === normal(file));
+    if (named === 'RUN' && designChange && ownPlanFile) continue;
+    const owner = held.map((p) => p.id ?? p.file).join(', ');
+    const number = /(?:^|\/)(T\d\d)-/.exec(owner)?.[1] ?? /^T\d\d/.exec(owner)?.[0];
+    const how = ownPlanFile && named === 'RUN'
+      ? `commit it under "${number ?? owner}: ", or with architecture.md when the design itself changes`
+      : `commit each owner's paths under its own id`;
+    problems.push(`${normal(file)} belongs to ${owner}, and this commit's subject says ${named}: ${how}`);
+  }
+  return problems;
+}
+
+/** The --commit mode. Fails only on a path that has another owner; its own faults pass. */
+function checkCommit(root, messageFile) {
+  try {
+    const text = readFileSync(messageFile, 'utf8');
+    const subject = text.split(/\r?\n/).find((l) => l.trim() !== '' && !l.startsWith('#')) ?? '';
+    const files = stagedFiles(root);
+    if (files === null) return 0;
+    const problems = commitProblems(readPlans(root), readRun(root), subject, files);
+    for (const problem of problems) console.log(problem);
+    if (problems.length > 0) {
+      console.log(`plans-check: ${problems.length} staged path(s) with another owner; nothing was committed`);
+      return 1;
+    }
+    return 0;
+  } catch (error) {
+    console.log(`plans-check --commit could not run (${error.message}); the commit goes on`);
+    return 0;
+  }
+}
+
 function main(argv) {
   let root = '.';
   let unowned = false;
   let ownerOf = null;
+  let commitFile = null;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--unowned') unowned = true;
     else if (arg === '--root' && argv[i + 1]) root = argv[++i];
     else if (arg === '--owner' && argv[i + 1]) ownerOf = argv[++i];
+    else if (arg === '--commit' && argv[i + 1]) commitFile = argv[++i];
     else {
-      console.error('usage: node scripts/plans-check.mjs [--root <dir>] [--unowned] [--owner <path>]');
+      console.error('usage: node scripts/plans-check.mjs [--root <dir>] [--unowned] [--owner <path>] | --commit <message file>');
       return 2;
     }
   }
+  if (commitFile !== null) return checkCommit(root, commitFile);
 
   const plans = readPlans(root);
   const run = readRun(root);
